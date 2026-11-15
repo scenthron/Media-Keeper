@@ -51,7 +51,7 @@ class AiActionsController:
         action_bar.set_move_button_enabled(has_selection and has_destination, move_to_enabled=has_selection)
 
     @staticmethod
-    def run_extension_scan_ai(cleaner, parent_widget, on_filter_applied_cb):
+    def run_extension_scan_ai(cleaner, parent_widget, on_filter_applied_cb, on_scan_finished_cb=None):
         folders = list(cleaner.source_folders.keys()) if hasattr(cleaner, "source_folders") else []
         if not folders:
             return None
@@ -62,6 +62,8 @@ class AiActionsController:
         scanner = ExtensionScannerWorker(folders)
 
         def _on_finished(stats: dict):
+            if on_scan_finished_cb:
+                on_scan_finished_cb()
             dlg = MatrixFilterDialog(stats, parent_widget)
             if dlg.exec():
                 res = dlg.get_result()

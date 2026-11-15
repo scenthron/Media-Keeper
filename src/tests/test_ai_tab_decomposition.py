@@ -3,6 +3,13 @@ import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
+for _mod in ['cv2', 'numpy', 'onnxruntime', 'safetensors', 'tokenizers', 'piexif', 'pillow_avif']:
+    if _mod not in sys.modules:
+        try:
+            __import__(_mod)
+        except ImportError:
+            sys.modules[_mod] = MagicMock()
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from PyQt6.QtWidgets import QApplication
@@ -132,6 +139,26 @@ class TestAiTabDecomposition(unittest.TestCase):
         self.assertEqual(tab.get_selected_files_paths(), [])
         tab.select_all_results(True)
         tab.select_all_results(False)
+
+    def test_07_extension_scan_reference_retention(self):
+        """Проверяем, что open_filter_dialog_ai сохраняет ссылку на ext_scanner и восстанавливает кнопку."""
+        mock_cleaner = MagicMock()
+        mock_cleaner.source_folders = {"D:/fake_dir": {}}
+        mock_cleaner.get_active_source_folders.return_value = ["D:/fake_dir"]
+
+        tab = AiClassificationTab(mock_cleaner)
+        with patch("modules.cleaner.workers.ExtensionScannerWorker.start") as mock_start:
+            tab.open_filter_dialog_ai()
+            # Проверяем, что воркер сохранен на объекте вкладки для предотвращения GC
+            self.assertIsNotNone(tab.ext_scanner)
+            mock_start.assert_called_once()
+            self.assertFalse(tab.btn_filter_ai.isEnabled())
+
+            # Эмулируем завершение сканирования и отмену диалога фильтра
+            with patch("modules.cleaner.ui_dialogs.MatrixFilterDialog.exec", return_value=0):
+                tab.ext_scanner.finished.emit({})
+                # Кнопка должна быть снова включена даже при отмене диалога
+                self.assertTrue(tab.btn_filter_ai.isEnabled())
 
 
 if __name__ == '__main__':

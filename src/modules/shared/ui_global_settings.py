@@ -732,6 +732,7 @@ class GlobalSettingsDialog(QDialog):
         dlg = ProgressDialog("Загрузка моделей нейросетей..." if AppContext.is_ru() else "Downloading AI models...", self, show_cancel=True)
         engine = AiEngine()
         downloader = AiModelDownloaderThread(engine, self)
+        self._models_downloader = downloader
 
         def on_progress(filename, downloaded, total_size):
             if total_size > 0:
@@ -758,6 +759,7 @@ class GlobalSettingsDialog(QDialog):
     def _download_ffmpeg(self):
         dlg = ProgressDialog("Загрузка кодеков FFmpeg..." if AppContext.is_ru() else "Downloading FFmpeg...", self, show_cancel=True)
         worker = FFmpegDownloaderWorker()
+        self._ffmpeg_downloader = worker
 
         def on_progress(percent):
             dlg.bar_total.setValue(percent)

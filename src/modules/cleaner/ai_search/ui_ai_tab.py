@@ -1259,17 +1259,24 @@ class AiClassificationTab(QWidget):
         msg.exec()
 
     def open_filter_dialog_ai(self):
+        if getattr(self, 'ext_scanner', None) and self.ext_scanner.isRunning():
+            return
+
         self.btn_filter_ai.setEnabled(False)
         self.btn_filter_ai.setText(AppContext.tr("cln_frag_btn_scanning"))
+
+        def on_scan_finished():
+            self.btn_filter_ai.setEnabled(True)
+            self.btn_filter_ai.setText(AppContext.tr("cln_btn_scan_types"))
 
         def on_applied(filter_config, status_text):
             self.ai_filter_config = filter_config
             self.lbl_filter_status_ai.setText(status_text)
-            self.btn_filter_ai.setEnabled(True)
-            self.btn_filter_ai.setText(AppContext.tr("cln_btn_scan_types"))
 
-        worker = AiActionsController.run_extension_scan_ai(self.cleaner, self, on_applied)
-        if not worker:
+        self.ext_scanner = AiActionsController.run_extension_scan_ai(
+            self.cleaner, self, on_applied, on_scan_finished
+        )
+        if not self.ext_scanner:
             self.btn_filter_ai.setEnabled(True)
             self.btn_filter_ai.setText(AppContext.tr("cln_btn_scan_types"))
 

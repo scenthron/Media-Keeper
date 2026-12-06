@@ -33,6 +33,7 @@ class VideoEditorWorker(QThread):
         self.s = settings
         self.is_running = True
         self.process = None
+        self.last_error_detail = ""
 
     def run(self) -> None:
         ffmpeg = get_ffmpeg_exe()
@@ -265,7 +266,7 @@ class VideoEditorWorker(QThread):
             elif success_all:
                 self.finished.emit(True, AppContext.tr("editor_msg_files_saved").format(', '.join(saved_paths)))
             else:
-                self.finished.emit(False, AppContext.tr("editor_err_ffmpeg"))
+                self.finished.emit(False, self._format_ffmpeg_error())
             return
 
         # --- LOGIC FOR SINGLE FILE EXPORT (JOINED SEGMENTS) ---
@@ -433,7 +434,7 @@ class VideoEditorWorker(QThread):
             if os.path.exists(self.s['output']):
                 try: os.remove(self.s['output'])
                 except: pass
-            self.finished.emit(False, AppContext.tr("editor_err_ffmpeg"))
+            self.finished.emit(False, self._format_ffmpeg_error())
 
     def _run_ffmpeg_cmd(self, cmd: list[str], duration: float, start_pct: float, step_pct: float) -> bool:
         startupinfo = None
@@ -482,10 +483,35 @@ class VideoEditorWorker(QThread):
             self.process.wait()
             return False
             
+        self.last_error_detail = ""
         ret = (self.process.returncode == 0)
         if not ret:
             logging.error("FFmpeg error output:\n" + "\n".join(stderr_lines))
+            self.last_error_detail = self._parse_ffmpeg_error_detail(stderr_lines)
         return ret
+
+    def _parse_ffmpeg_error_detail(self, stderr_lines: list[str]) -> str:
+        """Выделяет понятную причину сбоя из вывода stderr FFmpeg."""
+        for line in reversed(stderr_lines):
+            if "permission denied" in line.lower():
+                if AppContext.is_ru():
+                    return (
+                        f"Нет прав на запись выходного файла (Permission denied).\n"
+                        f"Детали: {line}\n"
+                        f"Проверьте права доступа к папке сохранения, не открыт ли файл в другой программе и не блокирует ли запись антивирус."
+                    )
+                return (
+                    f"Permission denied while writing the output file.\n"
+                    f"Details: {line}\n"
+                    f"Check write permissions for the target folder, make sure the file is not in use, and verify antivirus exclusions."
+                )
+        return ""
+
+    def _format_ffmpeg_error(self) -> str:
+        base_msg = AppContext.tr("editor_err_ffmpeg")
+        if self.last_error_detail:
+            return f"{base_msg}\n\n{self.last_error_detail}"
+        return base_msg
 
 
     def stop(self) -> None:

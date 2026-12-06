@@ -2,7 +2,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/scenthron/Media-Keeper/total?style=for-the-badge&color=3b82f6)](https://github.com/scenthron/Media-Keeper/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=for-the-badge&logo=windows)](https://github.com/scenthron/Media-Keeper)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![GUI](https://img.shields.io/badge/GUI-PyQt6%20(Qt6)-41cd52?style=for-the-badge&logo=qt)](https://www.qt.io/)
 [![AI Engine](https://img.shields.io/badge/AI%20Engine-100%25%20Offline%20DirectML-ff6f00?style=for-the-badge)](https://github.com/scenthron/Media-Keeper)
 
@@ -198,7 +198,7 @@ A multifunctional studio for frame-accurate video processing and batch conversio
 
 ## 🛠️ Tech Stack
 
-* **Core and GUI:** Python 3.10+, PyQt6 (Qt 6.7+).
+* **Core and GUI:** Python 3.11, PyQt6 (Qt 6.7+).
 * **Computer vision and AI:** OpenCV, ONNX Runtime (DirectML / CPU), InsightFace (SCRFD, ArcFace), CLIP / M-CLIP.
 * **Multimedia engine:** FFmpeg (libavcodec, libavformat, swscale).
 * **Graphics processing:** Pillow (PIL), piexif.
@@ -220,7 +220,7 @@ A multifunctional studio for frame-accurate video processing and batch conversio
 
 ### System requirements
 * Operating system: **Windows 10 / 11** (64-bit).
-* Python: version **3.10** or higher.
+* Python: strictly version **3.11** (64-bit). Pinned dependencies (onnxruntime-directml, numpy 1.x) do not install on 3.12+. Python 3.11 can coexist with other versions.
 * A graphics card with **DirectX 12** support (for hardware neural network acceleration via DirectML) or a modern multi-core CPU.
 * **FFmpeg:** required for the video and audio modules. On first launch the program automatically detects its absence and offers to download and install a build into the `.mediakeeper/bin/` directory in one click.
 
@@ -230,20 +230,11 @@ A multifunctional studio for frame-accurate video processing and batch conversio
    git clone https://github.com/scenthron/Media-Keeper.git
    cd Media-Keeper
    ```
-2. Create and activate a virtual environment:
-   ```bash
-   python -m venv venv
-   venv\Scripts\activate
-   ```
-3. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Launch the app via the built-in manager script:
+2. Launch the app via the built-in manager script (with any installed Python):
    ```bash
    python run.py
    ```
-   *(The `run.py` script automatically checks component integrity and runs basic auto-tests before opening the main window).*
+   *(The `run.py` script finds Python 3.11, creates the `venv/` virtual environment, installs dependencies from `requirements-dev.txt`, runs the auto-tests and opens the main window. The first launch takes a few minutes; subsequent ones take seconds. If Python 3.11 is not found, the script shows a download link).*
 
 ---
 

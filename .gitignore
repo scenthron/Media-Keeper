@@ -46,6 +46,10 @@ wheels/
 .installed.cfg
 *.egg
 
+# Virtual environments
+venv/
+.venv/
+
 # Media Keeper specific
 config.ini
 src/config.ini

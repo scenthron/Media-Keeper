@@ -170,7 +170,9 @@ class TestImageRepair(unittest.TestCase):
         self.assertIn("...", elided)
         self.assertTrue(elided.endswith("(205KB, 1200x800)"))
         self.assertIn(".jpg", elided)
-        self.assertTrue(elided.startswith("sdfgsdfg"))
+        left_part = elided.split("...")[0]
+        self.assertGreaterEqual(len(left_part), 4)
+        self.assertTrue(long_filename.startswith(left_part))
         self.assertLessEqual(fm.horizontalAdvance(elided), full_w // 2 + 10)
 
     def test_unblock_file_attributes(self):

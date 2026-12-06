@@ -2,7 +2,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/scenthron/Media-Keeper/total?style=for-the-badge&color=3b82f6)](https://github.com/scenthron/Media-Keeper/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=for-the-badge&logo=windows)](https://github.com/scenthron/Media-Keeper)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![GUI](https://img.shields.io/badge/GUI-PyQt6%20(Qt6)-41cd52?style=for-the-badge&logo=qt)](https://www.qt.io/)
 [![AI Engine](https://img.shields.io/badge/AI%20Engine-100%25%20Offline%20DirectML-ff6f00?style=for-the-badge)](https://github.com/scenthron/Media-Keeper)
 
@@ -198,7 +198,7 @@ Media Keeper
 
 ## 🛠️ Технологический стек
 
-* **Ядро и GUI:** Python 3.10+, PyQt6 (Qt 6.7+).
+* **Ядро и GUI:** Python 3.11, PyQt6 (Qt 6.7+).
 * **Компьютерное зрение и ИИ:** OpenCV, ONNX Runtime (DirectML / CPU), InsightFace (SCRFD, ArcFace), CLIP / M-CLIP.
 * **Мультимедиа-движок:** FFmpeg (libavcodec, libavformat, swscale).
 * **Обработка графики:** Pillow (PIL), piexif.
@@ -220,7 +220,7 @@ Media Keeper
 
 ### Системные требования
 * Операционная система: **Windows 10 / 11** (64-bit).
-* Python: версия **3.10** или выше.
+* Python: строго версия **3.11** (64-bit). На 3.12+ закрепленные зависимости (onnxruntime-directml, numpy 1.x) не устанавливаются. Python 3.11 может стоять рядом с другими версиями.
 * Видеокарта с поддержкой **DirectX 12** (для аппаратного ускорения нейросетей через DirectML) или современный многоядерный CPU.
 * **FFmpeg:** необходим для работы модулей видео и аудио. При первом запуске программа автоматически обнаружит его отсутствие и предложит скачать и установить сборку в системную директорию `.mediakeeper/bin/` в один клик.
 
@@ -230,20 +230,11 @@ Media Keeper
    git clone https://github.com/scenthron/Media-Keeper.git
    cd Media-Keeper
    ```
-2. Создайте и активируйте виртуальное окружение:
-   ```bash
-   python -m venv venv
-   venv\Scripts\activate
-   ```
-3. Установите необходимые зависимости:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Запустите приложение через встроенный скрипт-менеджер:
+2. Запустите приложение через встроенный скрипт-менеджер (любым установленным Python):
    ```bash
    python run.py
    ```
-   *(Скрипт `run.py` автоматически проверит целостность компонентов и прогонит базовые автотесты перед открытием главного окна).*
+   *(Скрипт `run.py` сам найдет Python 3.11, создаст виртуальное окружение `venv/`, установит зависимости из `requirements-dev.txt`, прогонит автотесты и откроет главное окно. Первый запуск занимает несколько минут; повторные — секунды. Если Python 3.11 не найден, скрипт покажет ссылку на скачивание).*
 
 ---
 

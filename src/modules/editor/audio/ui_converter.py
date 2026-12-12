@@ -116,7 +116,7 @@ class AudioConverterWidget(QWidget):
             
             ext = os.path.splitext(p)[1].lower()
             if ext not in valid_exts:
-                print(f"[DEBUG] AudioConverter skipping unsupported file: {p}")
+                logging.debug(f"[AudioConverter] skipping unsupported file: {p}")
                 continue
                 
             if any(f['path'] == p for f in self.files): continue

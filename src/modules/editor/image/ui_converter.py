@@ -122,7 +122,7 @@ class ImageConverterWidget(QWidget):
             
             ext = os.path.splitext(p)[1].lower()
             if ext not in image_exts:
-                print(f"[DEBUG] ImageConverter skipping non-image file: {p}")
+                logging.debug(f"[ImageConverter] skipping non-image file: {p}")
                 continue
                 
             if any(f['path'] == p for f in self.files): continue

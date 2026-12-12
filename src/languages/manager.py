@@ -50,10 +50,10 @@ class LanguageManager:
         2. If lang_code != EN, load target language and update (overwrite) keys.
         """
         # We use print here because logging might not be initialized when config is first imported
-        print(f"[LANG] Loading language: {lang_code}")
+        logging.info(f"[LANG] Loading language: {lang_code}")
         root = LanguageManager.get_lang_dir()
         if not root:
-            print("[LANG][CRITICAL] Languages directory not found via logic_paths!")
+            logging.critical("[LANG] Languages directory not found via logic_paths!")
             return
 
         final_dict = {}
@@ -63,7 +63,7 @@ class LanguageManager:
         if os.path.exists(base_path):
             final_dict.update(LanguageManager._load_folder_json(base_path))
         else:
-            print(f"[LANG][ERROR] Base language folder not found at: {base_path}")
+            logging.error(f"[LANG] Base language folder not found at: {base_path}")
         
         # 2. Load Target (Overlay)
         if lang_code != LanguageManager.BASE_LANG:
@@ -72,10 +72,10 @@ class LanguageManager:
                 target_dict = LanguageManager._load_folder_json(target_path)
                 final_dict.update(target_dict)
             else:
-                print(f"[LANG][WARN] Target language folder not found at: {target_path}")
+                logging.warning(f"[LANG] Target language folder not found at: {target_path}")
 
         if not final_dict:
-            print("[LANG][CRITICAL] Final dictionary is empty! Check json files.")
+            logging.critical("[LANG] Final dictionary is empty! Check json files.")
 
         LanguageManager._current_dict = final_dict
         
@@ -96,11 +96,11 @@ class LanguageManager:
                             if isinstance(data, dict):
                                 merged.update(data)
                             else:
-                                print(f"[LANG][ERR] {filename} is not a valid JSON dictionary")
+                                logging.error(f"[LANG] {filename} is not a valid JSON dictionary")
                     except Exception as e:
-                        print(f"[LANG][ERR] Error parsing {filename}: {e}")
+                        logging.error(f"[LANG] Error parsing {filename}: {e}")
         except Exception as e:
-            print(f"[LANG][ERR] Error accessing language folder {folder_path}: {e}")
+            logging.error(f"[LANG] Error accessing language folder {folder_path}: {e}")
         return merged
 
     @staticmethod
@@ -117,7 +117,7 @@ class LanguageManager:
                 with open(man_path, 'r', encoding='utf-8') as f:
                     LanguageManager._manual_content = f.read()
             except Exception as e:
-                print(f"[LANG] Failed to load manual {man_path}: {e}")
+                logging.warning(f"[LANG] Failed to load manual {man_path}: {e}")
                 LanguageManager._manual_content = "# Error loading manual"
         else:
             LanguageManager._manual_content = "# Manual not found"
@@ -135,7 +135,7 @@ class LanguageManager:
                     with open(sec_path, 'r', encoding='utf-8') as f:
                         LanguageManager._manual_contents[sec] = f.read()
                 except Exception as e:
-                    print(f"[LANG] Failed to load manual {sec_path}: {e}")
+                    logging.warning(f"[LANG] Failed to load manual {sec_path}: {e}")
                     LanguageManager._manual_contents[sec] = f"# Error loading {sec} manual"
             else:
                 LanguageManager._manual_contents[sec] = f"# Manual for {sec} not found"

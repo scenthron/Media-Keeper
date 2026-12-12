@@ -1,3 +1,4 @@
+import logging
 
 import os
 import subprocess
@@ -198,7 +199,7 @@ class FileDropTable(QTableWidget):
                                 try:
                                     os.startfile(os.path.normpath(fp))
                                 except Exception as e:
-                                    print(f"Error opening file: {e}")
+                                    logging.error(f"Error opening file: {e}")
         super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event):
@@ -231,7 +232,7 @@ class FileDropTable(QTableWidget):
                                          reveal_in_explorer(fp)
                                          break
                                      except Exception as e:
-                                        print(f"Error opening folder: {e}")
+                                        logging.error(f"Error opening folder: {e}")
             return
         super().mousePressEvent(event)
 
@@ -287,7 +288,7 @@ class FileDropTable(QTableWidget):
                             try:
                                 os.startfile(os.path.normpath(fp))
                             except Exception as e:
-                                print(f"Error opening file: {e}")
+                                logging.error(f"Error opening file: {e}")
                     elif action == action_folder:
                         for fp in existing_paths:
                             try:
@@ -295,7 +296,7 @@ class FileDropTable(QTableWidget):
                                 reveal_in_explorer(fp)
                                 break
                             except Exception as e:
-                                print(f"Error opening folder: {e}")
+                                logging.error(f"Error opening folder: {e}")
                     elif action == action_delete:
                         self.delete_request_signal.emit(row)
 

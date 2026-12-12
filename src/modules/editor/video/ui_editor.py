@@ -1385,7 +1385,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
                 if result and result.isdigit():
                     self.orig_bitrate = int(result)
             except Exception as e:
-                print(f"[Editor] FFprobe error: {e}")
+                logging.error(f"[Editor] FFprobe error: {e}")
             
         self.is_video_loaded = True
         self.proxy_hint.hide() 

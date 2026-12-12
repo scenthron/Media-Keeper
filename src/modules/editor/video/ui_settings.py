@@ -1,4 +1,5 @@
 
+import logging
 import os
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, 
                               QCheckBox, QGroupBox, QSlider, QSpinBox, QComboBox, QStyle, QMenu)
@@ -42,7 +43,7 @@ class HWDetectWorker(QThread):
                 
                 result = subprocess.run(cmd, startupinfo=startupinfo, capture_output=True, text=True)
                 if result.returncode == 0:
-                    print(f"[HWDetect] Успешно инициализирован: {name} ({enc})")
+                    logging.info(f"[HWDetect] Успешно инициализирован: {name} ({enc})")
                     self.finished.emit(True, f"{enc}|{name}")
                     return
                 else:
@@ -54,9 +55,9 @@ class HWDetectWorker(QThread):
                             # Очищаем от технических префиксов FFmpeg
                             if "]" in last_error:
                                 last_error = last_error.split("]", 1)[-1].strip()
-                        print(f"[HWDetect] Ошибка для {name}: {last_error}")
+                        logging.warning(f"[HWDetect] Ошибка для {name}: {last_error}")
             except Exception as e:
-                print(f"[HWDetect] Критическая ошибка запуска для {name}: {e}")
+                logging.error(f"[HWDetect] Критическая ошибка запуска для {name}: {e}")
                 
         self.finished.emit(False, last_error)
 

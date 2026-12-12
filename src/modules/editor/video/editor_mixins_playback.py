@@ -1,4 +1,5 @@
 
+import logging
 import os
 import subprocess
 import tempfile
@@ -355,4 +356,4 @@ class EditorPlaybackMixin:
                             if not self.video_item.isVisible():
                                 self.video_item.show()
         except Exception as e:
-            print(f"Preview error: {e}")
+            logging.error(f"[Editor] Preview error: {e}")

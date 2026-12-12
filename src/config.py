@@ -1,4 +1,5 @@
 
+import logging
 import os
 import sys
 from languages.manager import LanguageManager
@@ -155,9 +156,9 @@ try:
         if config_parser.has_option("General", "Language"):
             AppContext.LANG = config_parser.get("General", "Language")
 except Exception as e:
-    print(f"Error reading settings.ini for language: {e}")
+    logging.warning(f"Error reading settings.ini for language: {e}")
 
 try:
     AppContext.load_languages()
 except Exception as e:
-    print(f"Critical error during resource loading: {e}")
+    logging.error(f"Critical error during resource loading: {e}")

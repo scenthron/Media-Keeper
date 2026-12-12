@@ -1,4 +1,5 @@
 
+import logging
 import os
 import re
 from PyQt6.QtWidgets import (
@@ -603,7 +604,7 @@ class FolderStatsDialog(QDialog):
 
         except Exception as e:
             self.val_l_files.setText("Error")
-            print(f"Stats error: {e}")
+            logging.error(f"Stats error: {e}")
 
 
 class FileDeletionConfirmDialog(QDialog):

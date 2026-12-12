@@ -89,4 +89,4 @@ class DirectMLManager:
         except Exception as e:
             DirectMLManager.is_ready = False
             DirectMLManager.error_msg = f"Ошибка инициализации DirectML: {e}"
-            print(DirectMLManager.error_msg)
+            logging.error(DirectMLManager.error_msg)

@@ -223,7 +223,7 @@ class VideoConverterWidget(QWidget):
             
             ext = os.path.splitext(p)[1].lower()
             if ext not in video_exts:
-                print(f"[DEBUG] Skipping non-video file: {p}")
+                logging.debug(f"[VideoConverter] Skipping non-video file: {p}")
                 continue
                 
             if any(f['path'] == p for f in self.files): continue
@@ -531,9 +531,9 @@ class VideoConverterWidget(QWidget):
                 self.table.item(row, 2).setText(f"❌ {AppContext.tr('msg_error')}")
                 self.table.item(row, 2).setToolTip(msg)
                 logging.error(f"[VideoConverter] Ошибка конвертации файла {path}: {msg}")
-                print(f"File Error: {msg}")
+                logging.debug(f"[VideoConverter] File Error already logged: {msg}")
         else:
-            print(f"Unknown file finished: {path} - {msg}")
+            logging.warning(f"[VideoConverter] Unknown file finished: {path} - {msg}")
 
     def on_convert_finished(self):
         self.btn_start.setEnabled(True)
@@ -574,7 +574,7 @@ class VideoConverterWidget(QWidget):
             from PyQt6.QtCore import QTimer
             QTimer.singleShot(500, self.check_ffmpeg_and_switch)
         
-        print("Conversion finished")
+        logging.info("[VideoConverter] Conversion finished")
 
     def delete_file(self, row):
         if 0 <= row < len(self.files):

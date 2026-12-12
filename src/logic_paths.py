@@ -1,4 +1,5 @@
 
+import logging
 import os
 import sys
 
@@ -47,7 +48,7 @@ def find_resource_dir(dir_name):
             _RESOURCE_CACHE[dir_name] = path
             return path
     
-    print(f"[ERROR] Resource directory '{dir_name}' NOT found. Checked: {candidates}")
+    logging.error(f"Resource directory '{dir_name}' NOT found. Checked: {candidates}")
     _RESOURCE_CACHE[dir_name] = None
     return None
 
@@ -84,7 +85,7 @@ def get_app_data_dir():
     try:
         os.makedirs(path, exist_ok=True)
     except OSError as e:
-        print(f"[WARN] Failed to create app data dir at {path}: {e}")
+        logging.warning(f"Failed to create app data dir at {path}: {e}")
         
     return path
 
@@ -168,5 +169,5 @@ def get_fpcalc_exe():
                             import logging
                             logging.error(f"Failed to copy fpcalc.exe to app bin dir: {e}")
                         except Exception:
-                            print(f"[ERROR] Failed to copy fpcalc.exe: {e}", file=sys.stderr)
+                            logging.error(f"Failed to copy fpcalc.exe: {e}")
     return _find_binary_path(filename)

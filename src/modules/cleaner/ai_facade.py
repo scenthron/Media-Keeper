@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 import sqlite3
@@ -628,7 +629,7 @@ class AiCoreWorker(QRunnable):
             import logging
             tb_str = traceback.format_exc()
             logging.error(f"AiCoreWorker Unhandled Exception:\n{tb_str}")
-            print(f"AiCoreWorker Error:\n{tb_str}")
+            logging.error(f"AiCoreWorker Error:\n{tb_str}")
             self.signals.error.emit(str(e))
 
 

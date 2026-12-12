@@ -947,7 +947,7 @@ class AiFragmentTab(QWidget):
 
         icons_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons")
 
-        self.btn_start.setIcon(QIcon(os.path.join(icons_dir, "play.svg")))
+        self.btn_start.setIcon(QIcon(os.path.join(icons_dir, "media_play.svg")))
 
         self.btn_start.setFixedHeight(36)
 

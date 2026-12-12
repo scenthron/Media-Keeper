@@ -132,8 +132,10 @@ class FileOpsMixin:
             from logic_paths import get_app_data_dir
             session_path = os.path.join(get_app_data_dir(), "virtual_session.json")
             if os.path.exists(session_path):
-                try: os.remove(session_path)
-                except: pass
+                try:
+                    os.remove(session_path)
+                except OSError as e:
+                    logging.debug(f"Could not remove virtual session file {session_path}: {e}")
                 
             from modules.sorter.thumbnail_loader import ThumbnailLoader
             ThumbnailLoader.inst().clear_cache()
@@ -639,8 +641,8 @@ class FileOpsMixin:
                     if entry.is_dir():
                         result_list.append(entry.path)
                         self._collect_watch_dirs(entry.path, current_depth + 1, max_depth, result_list, max_paths)
-        except:
-            pass
+        except OSError as e:
+            logging.debug(f"Could not scan watch directory {root}: {e}")
 
     def update_watcher_paths(self):
         if not self.fs_watcher: return
@@ -862,11 +864,15 @@ class FileOpsMixin:
                     if hasattr(self, 'viewer') and self.viewer:
                         self.viewer.clear_scene_content()
                         if hasattr(self.viewer, 'grid_view') and self.viewer.grid_view:
-                            try: self.viewer.grid_view._stop_hover_playback(force=True)
-                            except: pass
+                            try:
+                                self.viewer.grid_view._stop_hover_playback(force=True)
+                            except Exception as e:
+                                logging.debug(f"Could not stop grid hover playback: {e}")
                         if hasattr(self.viewer, 'list_view') and self.viewer.list_view:
-                            try: self.viewer.list_view._stop_hover_playback(force=True)
-                            except: pass
+                            try:
+                                self.viewer.list_view._stop_hover_playback(force=True)
+                            except Exception as e:
+                                logging.debug(f"Could not stop list hover playback: {e}")
                 except Exception as e:
                     logging.debug(f"Exception clearing viewer/hover players: {e}")
                 QApplication.processEvents()
@@ -939,12 +945,16 @@ class FileOpsMixin:
             if hasattr(self, 'viewer') and self.viewer:
                 if hasattr(self.viewer, 'grid_view') and self.viewer.grid_view:
                     if hasattr(self.viewer.grid_view, '_stop_hover_playback'):
-                        try: self.viewer.grid_view._stop_hover_playback(force=True)
-                        except: pass
+                        try:
+                            self.viewer.grid_view._stop_hover_playback(force=True)
+                        except Exception as e:
+                            logging.debug(f"Could not stop grid hover playback: {e}")
                 if hasattr(self.viewer, 'list_view') and self.viewer.list_view:
                     if hasattr(self.viewer.list_view, '_stop_hover_playback'):
-                        try: self.viewer.list_view._stop_hover_playback(force=True)
-                        except: pass
+                        try:
+                            self.viewer.list_view._stop_hover_playback(force=True)
+                        except Exception as e:
+                            logging.debug(f"Could not stop list hover playback: {e}")
                 self.viewer.clear_scene_content()
         except Exception as e:
             logging.error(f"Error stopping hover players: {e}")
@@ -1115,8 +1125,8 @@ class FileOpsMixin:
             try:
                 if os.path.exists(src):
                     total_size += os.path.getsize(src)
-            except:
-                pass
+            except OSError as e:
+                logging.debug(f"Could not read size of {src}: {e}")
 
         self.move_dlg = ProgressDialog("Подготовка к перемещению...", self)
         self.move_dlg.setup_for_transfer(len(pairs))
@@ -1179,8 +1189,10 @@ class FileOpsMixin:
                     src_dir = os.path.dirname(src)
                     dest_dir = os.path.dirname(dst)
                     file_size = 0
-                    try: file_size = os.path.getsize(dst)
-                    except: pass
+                    try:
+                        file_size = os.path.getsize(dst)
+                    except OSError as e:
+                        logging.debug(f"Could not read size of {dst}: {e}")
 
                     # --- OPTIMISTIC UPDATE ---
                     DirCache.inst().optimistic_update(src_dir, -1, -file_size)
@@ -1501,7 +1513,8 @@ class FileOpsMixin:
             for src, dst in succeeded_pairs:
                 try:
                     file_size = os.path.getsize(ensure_long_path(dst))
-                except:
+                except OSError as e:
+                    logging.debug(f"Could not read size of {dst}: {e}")
                     file_size = 0
                 succeeded.append((src, dst, file_size))
                 
@@ -1816,7 +1829,8 @@ class FileOpsMixin:
                 try: 
                     items = [d for d in os.listdir(parent_path) if os.path.isdir(os.path.join(parent_path, d))]
                     items = sorted(items)
-                except: 
+                except OSError as e:
+                    logging.debug(f"Could not list directories in {parent_path}: {e}")
                     items = []
             
             if filename in items: items.remove(filename)
@@ -2015,8 +2029,11 @@ class FileOpsMixin:
             if norm_parent in self.custom_orders: 
                 items = self.custom_orders[norm_parent]
             else:
-                try: items = sorted(os.listdir(parent_path))
-                except: items = []
+                try:
+                    items = sorted(os.listdir(parent_path))
+                except OSError as e:
+                    logging.debug(f"Could not list items in {parent_path}: {e}")
+                    items = []
             
             if filename in items: items.remove(filename)
             if new_index < 0: new_index = 0

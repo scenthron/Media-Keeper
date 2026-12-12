@@ -21,11 +21,10 @@ class ProbeWorker(QThread):
 
     def run(self):
         ffprobe_exe = get_ffprobe_exe()
-        print(f"[DEBUG] ProbeWorker started. FFprobe path: {ffprobe_exe}")
+        logging.info(f"[ProbeWorker] Started. FFprobe path: {ffprobe_exe}")
         
         if not os.path.exists(ffprobe_exe):
-            print(f"[ERROR] FFprobe not found at {ffprobe_exe}")
-            pass
+            logging.error(f"[ProbeWorker] FFprobe not found at {ffprobe_exe}")
 
         for path in self.file_paths:
             data = self.analyze_file(ffprobe_exe, path)
@@ -110,10 +109,10 @@ class ProbeWorker(QThread):
             if width and height:
                 res['res'] = f"{width}x{height}"
             
-            print(f"[DEBUG] Full analysis of {os.path.basename(path)}: {len(a_streams)} audio streams")
+            logging.debug(f"[ProbeWorker] Full analysis of {os.path.basename(path)}: {len(a_streams)} audio streams")
             
         except Exception as e:
-            print(f"[ERROR] Probe error for {path}: {e}")
+            logging.error(f"[ProbeWorker] Probe error for {path}: {e}")
             
         return res
 
@@ -166,11 +165,10 @@ class ConversionWorker(QThread):
 
     def run(self):
         ffmpeg_exe = get_ffmpeg_exe()
-        print(f"[DEBUG] ConversionWorker started. FFmpeg path: {ffmpeg_exe}")
+        logging.info(f"[VideoWorker] ConversionWorker started. FFmpeg path: {ffmpeg_exe}")
         
         if not os.path.exists(ffmpeg_exe):
             logging.error(f"[VideoWorker] FFmpeg not found at {ffmpeg_exe}")
-            print(f"[ERROR] FFmpeg not found at {ffmpeg_exe}")
             self.file_finished.emit("Global", False, f"FFmpeg.exe not found at {ffmpeg_exe}!")
             self.all_finished.emit()
             return
@@ -181,7 +179,7 @@ class ConversionWorker(QThread):
             if not self.is_running: break
             
             input_path = item['path']
-            print(f"[DEBUG] Processing: {input_path}")
+            logging.info(f"[VideoWorker] Processing: {input_path}")
             
             # Smart check: if file is smaller than target size, use copy stream
             file_size_mb = item.get('size', 0) / (1024 * 1024)
@@ -191,7 +189,7 @@ class ConversionWorker(QThread):
             if self.settings.get('mode') == 'size' and file_size_mb < target_mb:
                 # Auto-enable copy stream for this file
                 use_copy_stream = True
-                print(f"[DEBUG] File {file_size_mb:.1f}MB < Target {target_mb}MB - Using copy stream")
+                logging.info(f"[VideoWorker] File {file_size_mb:.1f}MB < Target {target_mb}MB - Using copy stream")
             
             if input_path.lower().endswith('.gif'):
                 use_copy_stream = False
@@ -216,22 +214,26 @@ class ConversionWorker(QThread):
                     output_filename = f"{name}{postfix}_{counter}{target_ext}"
                     output_path = os.path.join(output_dir, output_filename)
                     counter += 1
-                print(f"[DEBUG] Destination exists. Using indexed name: {output_filename}")
+                logging.debug(f"[VideoWorker] Destination exists. Using indexed name: {output_filename}")
             
             self.last_error_detail = ""
             success = self.convert_file(ffmpeg_exe, input_path, output_path, item, use_copy_stream)
             
             if not self.is_running:
                 if not success and os.path.exists(output_path):
-                    try: os.remove(output_path)
-                    except: pass
+                    try:
+                        os.remove(output_path)
+                    except OSError as e:
+                        logging.debug(f"[VideoWorker] Could not remove partial file {output_path}: {e}")
                 # If stopped during conversion, we might have a corrupt part - but for now just emit finished
                 self.file_finished.emit(input_path, False, "Stopped")
                 break
 
             if not success and os.path.exists(output_path):
-                try: os.remove(output_path)
-                except: pass
+                try:
+                    os.remove(output_path)
+                except OSError as e:
+                    logging.debug(f"[VideoWorker] Could not remove failed output {output_path}: {e}")
 
             msg = output_path if success else (self.last_error_detail or "Error")
             self.file_finished.emit(input_path, success, msg)
@@ -243,13 +245,13 @@ class ConversionWorker(QThread):
         self.is_running = False
         if hasattr(self, 'current_process') and self.current_process:
             try:
-                print("[DEBUG] Terminating FFmpeg process...")
+                logging.info("[VideoWorker] Terminating FFmpeg process...")
                 self.current_process.terminate()
                 # On Windows, terminate() might not be enough for some subprocesses, 
                 # but for Popen with startupinfo it usually works.
                 # If it doesn't, we can use taskkill.
             except Exception as e:
-                print(f"[ERROR] Failed to terminate FFmpeg: {e}")
+                logging.error(f"[VideoWorker] Failed to terminate FFmpeg: {e}")
 
     def convert_file(self, ffmpeg, inp, out, item_info, use_copy_stream=None):
         # Build Common Input Flags
@@ -405,7 +407,7 @@ class ConversionWorker(QThread):
                         gpu_v_args.extend(["-multipass", "2"])
                     
                     cmd = input_args + base_v_args + gpu_v_args + filter_args + audio_args + [out]
-                    print(f"[DEBUG] Starting GPU Single-Pass encoding for {target_bitrate}k")
+                    logging.info(f"[VideoWorker] Starting GPU Single-Pass encoding for {target_bitrate}k")
                     return self.run_ffmpeg_with_progress(cmd, duration, 0, 100, inp)
                 else:
                     import tempfile
@@ -430,30 +432,34 @@ class ConversionWorker(QThread):
                     
                     cmd1 = input_args + base_v_args + pass1_args + filter_args + [pass1_out]
                     
-                    print(f"[DEBUG] Starting Pass 1: {target_bitrate}k")
+                    logging.info(f"[VideoWorker] Starting Pass 1: {target_bitrate}k")
                     pass1_ok = False
                     try:
                         pass1_ok = self.run_ffmpeg_with_progress(cmd1, duration, 0, 30, inp)
                     finally:
                         if not pass1_ok:
                             for f in glob.glob(temp_log_prefix + "*"):
-                                try: os.remove(f)
-                                except: pass
+                                try:
+                                    os.remove(f)
+                                except OSError as e:
+                                    logging.debug(f"[VideoWorker] Could not remove temp pass1 log {f}: {e}")
                     
                     if not pass1_ok:
                         return False
                     
                     cmd2 = input_args + base_v_args + pass2_args + filter_args + audio_args + [out]
                     
-                    print(f"[DEBUG] Starting Pass 2: {target_bitrate}k")
+                    logging.info(f"[VideoWorker] Starting Pass 2: {target_bitrate}k")
                     pass2_ok = False
                     try:
                         pass2_ok = self.run_ffmpeg_with_progress(cmd2, duration, 30, 100, inp)
                         return pass2_ok
                     finally:
                         for f in glob.glob(temp_log_prefix + "*"):
-                            try: os.remove(f)
-                            except: pass
+                            try:
+                                os.remove(f)
+                            except OSError as e:
+                                logging.debug(f"[VideoWorker] Could not remove temp pass2 log {f}: {e}")
         
         return False
 
@@ -462,8 +468,7 @@ class ConversionWorker(QThread):
         if not self.is_running:
             return False
 
-        logging.debug(f"[VideoWorker] Запуск FFmpeg: {' '.join(cmd)}")
-        print(f"[DEBUG] Running FFmpeg: {' '.join(cmd)}")
+        logging.info(f"[VideoWorker] Запуск FFmpeg: {' '.join(cmd)}")
         startupinfo = self.get_startupinfo()
         
         try:
@@ -512,18 +517,17 @@ class ConversionWorker(QThread):
                         if msg == self._last_err_msg:
                             self._err_count += 1
                             if self._err_count % 100 == 0:
-                                print(f"[FFMPEG LOG] ... suppressed {self._err_count} similar errors ...")
+                                logging.warning(f"[VideoWorker] ... suppressed {self._err_count} similar FFmpeg errors ...")
                         else:
                             if getattr(self, '_err_count', 0) > 0:
-                                print(f"[FFMPEG LOG] ... suppressed {self._err_count} previous similar errors.")
+                                logging.warning(f"[VideoWorker] ... suppressed {self._err_count} previous similar FFmpeg errors.")
                             logging.warning(f"[VideoWorker] FFmpeg log output error: {msg}")
-                            print(f"[FFMPEG LOG] {msg}")
                             self._last_err_msg = msg
                             self._err_count = 0
 
             if not self.is_running:
                 if self.current_process.poll() is None:
-                    print("[DEBUG] Terminating FFmpeg process (is_running=False)")
+                    logging.info("[VideoWorker] Terminating FFmpeg process (is_running=False)")
                     self.current_process.terminate()
                 return False
 
@@ -549,7 +553,6 @@ class ConversionWorker(QThread):
                 f"Команда: {cmd_str}", 
                 exc_info=True
             )
-            print(f"[ERROR] run_ffmpeg_with_progress failed: {e}")
             if self.current_process:
                 self.current_process.kill()
             self.current_process = None

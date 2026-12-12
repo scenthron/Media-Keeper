@@ -143,11 +143,13 @@ def get_sqlite_file_size(db_path: str) -> int:
 
 
 def clear_sqlite_db(db_path: str, specific_table: Optional[str] = None) -> None:
-    """Clear data tables in SQLite database without removing sys_meta, then VACUUM to shrink file."""
+    """Clear data tables in SQLite database without removing sys_meta, then checkpoint WAL and VACUUM."""
     if not safe_path_exists(db_path):
         return
-    with sqlite3.connect(db_path, timeout=15.0) as conn:
+    conn = sqlite3.connect(db_path, timeout=15.0, isolation_level=None)
+    try:
         cursor = conn.cursor()
+        cursor.execute("BEGIN")
         if specific_table:
             cursor.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
@@ -163,13 +165,25 @@ def clear_sqlite_db(db_path: str, specific_table: Optional[str] = None) -> None:
             for tbl in tables:
                 try:
                     cursor.execute(f"DELETE FROM [{tbl}]")
-                except Exception:
-                    pass
-        conn.commit()
+                except Exception as e:
+                    logging.debug(f"[GlobalSettings] Failed to clear table {tbl}: {e}")
+        cursor.execute("COMMIT")
         try:
             cursor.execute("VACUUM")
+        except Exception as e:
+            logging.debug(f"[GlobalSettings] VACUUM skipped for {db_path}: {e}")
+        try:
+            cursor.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception as e:
+            logging.debug(f"[GlobalSettings] WAL checkpoint skipped for {db_path}: {e}")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
         except Exception:
             pass
+        raise
+    finally:
+        conn.close()
 
 
 def calc_folder_size(folder_path: str) -> int:
@@ -661,8 +675,9 @@ class GlobalSettingsDialog(QDialog):
     def _add_separator(self, layout):
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
-        line.setFrameShadow(QFrame.Shadow.Sunken)
-        line.setStyleSheet(f"color: {BORDER_DEFAULT};")
+        line.setFrameShadow(QFrame.Shadow.Plain)
+        line.setFixedHeight(1)
+        line.setStyleSheet("background-color: #555555; border: none;")
         layout.addWidget(line)
 
     def _load_general_settings(self):
@@ -1247,7 +1262,8 @@ class GlobalSettingsDialog(QDialog):
         else:
             silent_warning(self, "Ошибка", f"Не удалось выполнить операцию: {message}")
 
-        self.refresh_cache_stats()
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, self.refresh_cache_stats)
 
     def _set_cache_actions_enabled(self, enabled: bool):
         self.btn_refresh_cache.setEnabled(enabled)

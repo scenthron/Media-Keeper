@@ -8,6 +8,9 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence
 from config import AppContext
 from ui_dialogs_generic import silent_question
+from modules.shared.ui_components import (
+    StyledCheckBox, StyledComboBox, StyledSpinBox, StyledDoubleSpinBox
+)
 from .logic_config import ConfigManager
 
 class SorterSettingsDialog(QDialog):
@@ -22,12 +25,8 @@ class SorterSettingsDialog(QDialog):
             QDialog { background-color: #2b2b2b; color: white; }
             QLabel { color: #cccccc; font-size: 13px; font-weight: bold; }
             QLineEdit { color: white; background-color: #444; border: 1px solid #555; padding: 5px; border-radius: 4px;}
-            QComboBox { background-color: #444; color: white; padding: 5px; border: 1px solid #555; border-radius: 4px; min-width: 180px; combobox-popup: 0; }
-            QComboBox::drop-down { border: none; }
-            QComboBox QAbstractItemView { color: white; background-color: #444; selection-background-color: #3b82f6; padding: 0px; margin: 0px; outline: 0px; }
             QPushButton { color: white; background-color: #555; border: 1px solid #444; padding: 6px; border-radius: 3px; font-weight: bold;}
             QPushButton:hover { background-color: #666; }
-            QCheckBox { color: white; font-weight: bold; spacing: 8px; }
             QFrame[frameShape="4"] { color: #444; }
         """)
         
@@ -40,7 +39,8 @@ class SorterSettingsDialog(QDialog):
         lbl_sort = QLabel("Сортировка файлов:" if is_ru else "File Sorting:")
         row_sort.addWidget(lbl_sort)
         
-        self.cb_sort = QComboBox()
+        self.cb_sort = StyledComboBox(height=30)
+        self.cb_sort.setMinimumWidth(180)
         self.sort_options = [
             ("name_asc", "Имя (А-Я)" if is_ru else "Name (A-Z)"),
             ("name_desc", "Имя (Я-А)" if is_ru else "Name (Z-A)"),
@@ -67,7 +67,7 @@ class SorterSettingsDialog(QDialog):
         self.add_line(layout)
         
         # --- Сканирование ---
-        self.cb_recursive = QCheckBox("Сканировать вложенные папки" if is_ru else "Scan subfolders")
+        self.cb_recursive = StyledCheckBox("Сканировать вложенные папки" if is_ru else "Scan subfolders")
         self.cb_recursive.setChecked(self.config.get("scan_subfolders", False))
         layout.addWidget(self.cb_recursive)
         
@@ -80,7 +80,8 @@ class SorterSettingsDialog(QDialog):
         self.e_filter.setPlaceholderText("например: png, jpg, mp4" if is_ru else "e.g. png, jpg, mp4")
         row_filter.addWidget(self.e_filter, stretch=1)
         
-        self.cb_filter_mode = QComboBox()
+        self.cb_filter_mode = StyledComboBox(height=30)
+        self.cb_filter_mode.setMinimumWidth(110)
         self.cb_filter_mode.addItem("Включать" if is_ru else "Include", "include")
         self.cb_filter_mode.addItem("Исключать" if is_ru else "Exclude", "exclude")
         
@@ -231,10 +232,7 @@ class PathSettingsDialog(QDialog):
             QComboBox { background-color: #444; color: white; padding: 5px; border: 1px solid #555; border-radius: 4px; combobox-popup: 0; }
             QComboBox:disabled { background-color: #333; color: #777; }
             QComboBox::item { color: white; background-color: #444; }
-            QComboBox::drop-down { border: none; }
-            QComboBox QAbstractItemView { color: white; background-color: #444; selection-background-color: #3b82f6; padding: 0px; margin: 0px; outline: 0px; }
             QSpinBox { background-color: #444; color: white; padding: 5px; border: 1px solid #555; border-radius: 4px; }
-            QCheckBox { color: white; font-weight: bold; spacing: 8px; }
         """)
 
         main_layout = QVBoxLayout(self)
@@ -315,68 +313,24 @@ class PathSettingsDialog(QDialog):
         self.e_sort = self.add_path_new(l, 1, "lbl_sort", "path_sort")
         self.e_todel = self.add_path_new(l, 2, "lbl_todel", "path_todel")
 
-        self.chk_collapse_groups = QCheckBox("Сворачивать группы по умолчанию" if is_ru else "Collapse groups by default")
+        self.chk_collapse_groups = StyledCheckBox("Сворачивать группы по умолчанию" if is_ru else "Collapse groups by default")
         self.chk_collapse_groups.setChecked(self.config.get("auto_collapse_groups", True))
-        self.chk_collapse_groups.setStyleSheet("""
-            QCheckBox { color: white; font-size: 13px; font-weight: bold; margin-top: 10px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
         l.addWidget(self.chk_collapse_groups, 3, 0, 1, 3)
 
         row_pagination = QHBoxLayout()
         lbl_pagination = QLabel("Файлов на страницу (Пагинация):" if is_ru else "Files per page (Pagination):")
         lbl_pagination.setStyleSheet("font-weight: normal; color: #ccc;")
         row_pagination.addWidget(lbl_pagination)
-        
-        from PyQt6.QtWidgets import QSpinBox
-        self.spin_pagination = QSpinBox()
-        self.spin_pagination.setRange(50, 5000)
-        self.spin_pagination.setSingleStep(100)
-        self.spin_pagination.setValue(self.config.get("pagination_size", 1000))
+
+        self.spin_pagination = StyledSpinBox(
+            50, 5000, step=100,
+            value=self.config.get("pagination_size", 1000),
+            height=28,
+        )
         self.spin_pagination.setFixedWidth(100)
-        self.spin_pagination.setFixedHeight(26)
         self.spin_pagination.setToolTip("50-5000")
         self.spin_pagination.lineEdit().setPlaceholderText("50-5000")
-        
-        up_arrow = os.path.join(self.icons_dir, "chevron-up.svg").replace('\\', '/')
-        down_arrow = os.path.join(self.icons_dir, "chevron-down.svg").replace('\\', '/')
-        
-        self.spin_pagination.setStyleSheet(f"""
-            QSpinBox {{
-                background-color: #333;
-                color: white;
-                border: 1px solid #555;
-                border-radius: 4px;
-                font-weight: bold;
-                font-size: 13px;
-                padding-left: 5px;
-            }}
-            QSpinBox::up-button, QSpinBox::down-button {{
-                width: 20px;
-                background: rgba(0, 0, 0, 0.2);
-                border: none;
-            }}
-            QSpinBox::up-button {{
-                border-top-right-radius: 4px;
-                border-bottom: 1px solid #444;
-            }}
-            QSpinBox::down-button {{
-                border-bottom-right-radius: 4px;
-            }}
-            QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
-                background: rgba(255, 255, 255, 0.1);
-            }}
-            QSpinBox::up-arrow {{
-                image: url('{up_arrow}');
-                width: 12px; height: 12px;
-            }}
-            QSpinBox::down-arrow {{
-                image: url('{down_arrow}');
-                width: 12px; height: 12px;
-            }}
-        """)
-        
+
         row_pagination.addWidget(self.spin_pagination)
         row_pagination.addStretch()
         l.addLayout(row_pagination, 4, 0, 1, 3)
@@ -385,40 +339,14 @@ class PathSettingsDialog(QDialog):
         lbl_delay = QLabel("Задержка просмотра списка (сек):" if is_ru else "List view delay (sec):")
         lbl_delay.setStyleSheet("font-weight: normal; color: #ccc;")
         row_delay.addWidget(lbl_delay)
-        
-        from PyQt6.QtWidgets import QDoubleSpinBox
-        self.spin_list_delay = QDoubleSpinBox()
-        self.spin_list_delay.setRange(0.0, 10.0)
-        self.spin_list_delay.setSingleStep(0.1)
-        self.spin_list_delay.setDecimals(2)
-        self.spin_list_delay.setValue(self.config.get("list_view_delay", 0.0))
+
+        self.spin_list_delay = StyledDoubleSpinBox(
+            0.0, 10.0, step=0.1, decimals=2,
+            value=self.config.get("list_view_delay", 0.0),
+            height=28,
+        )
         self.spin_list_delay.setFixedWidth(100)
-        self.spin_list_delay.setFixedHeight(26)
-        
-        self.spin_list_delay.setStyleSheet(f"""
-            QDoubleSpinBox {{
-                background-color: #333;
-                color: white;
-                border: 1px solid #555;
-                border-radius: 4px;
-                padding-right: 20px;
-            }}
-            QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
-                background-color: #444;
-                border: none;
-                width: 16px;
-            }}
-            QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {{ background-color: #555; }}
-            QDoubleSpinBox::up-arrow {{
-                image: url('{up_arrow}');
-                width: 12px; height: 12px;
-            }}
-            QDoubleSpinBox::down-arrow {{
-                image: url('{down_arrow}');
-                width: 12px; height: 12px;
-            }}
-        """)
-        
+
         row_delay.addWidget(self.spin_list_delay)
         row_delay.addStretch()
         l.addLayout(row_delay, 5, 0, 1, 3)

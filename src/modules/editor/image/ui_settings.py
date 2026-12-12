@@ -7,6 +7,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QIntValidator, QColor
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledCheckBox, StyledComboBox, StyledSpinBox
+from modules.shared.ui_theme import STYLE_SLIDER_BLUE
 from ..video.ui_widgets import OutputFolderDropZone
 
 class ImageSettingsWidget(QWidget):
@@ -29,17 +31,6 @@ class ImageSettingsWidget(QWidget):
         main_layout.setSpacing(12)
         main_layout.setContentsMargins(10, 0, 0, 0)
 
-        cb_style = """
-            QCheckBox { spacing: 8px; color: #eee; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #666; background: #333; }
-            QCheckBox::indicator:unchecked:hover { border-color: #888; background: #444; }
-            QCheckBox::indicator:checked { background: #3b82f6; border-color: #3b82f6; image: url(src/assets/check.png); }
-        """
-        
-        sb_style = """
-            QSpinBox { background-color: #3d3d3d; color: white; border: 1px solid #555; border-radius: 4px; padding: 0 4px; }
-            QSpinBox:disabled { background-color: #2a2a2a; color: #777; border-color: #444; }
-        """
 
         # Tab Widget for Mode Switching
         self.tab_widget = QTabWidget()
@@ -84,10 +75,8 @@ class ImageSettingsWidget(QWidget):
         # Section 1: Output Format
         self.grp_format = self.create_group_box(AppContext.tr("settings_image_format"))
         fmt_layout = QVBoxLayout(self.grp_format)
-        self.combo_format = QComboBox()
+        self.combo_format = StyledComboBox(height=28)
         self.combo_format.addItems(["JPG", "PNG", "WebP", "BMP", "TIFF", "GIF"])
-        self.combo_format.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_format.setFixedHeight(28)
         self.combo_format.currentIndexChanged.connect(self.on_format_changed)
         fmt_layout.addWidget(self.combo_format)
         tab_convert_layout.addWidget(self.grp_format)
@@ -96,8 +85,7 @@ class ImageSettingsWidget(QWidget):
         self.grp_quality = self.create_group_box(AppContext.tr("settings_compression_mode"))
         qual_layout = QVBoxLayout(self.grp_quality)
         
-        self.chk_lossless = QCheckBox(AppContext.tr("chk_lossless"))
-        self.chk_lossless.setStyleSheet(cb_style)
+        self.chk_lossless = StyledCheckBox(AppContext.tr("chk_lossless"))
         self.chk_lossless.toggled.connect(self.on_lossless_toggled)
         qual_layout.addWidget(self.chk_lossless)
         
@@ -108,10 +96,7 @@ class ImageSettingsWidget(QWidget):
         self.slider_quality = QSlider(Qt.Orientation.Horizontal)
         self.slider_quality.setRange(1, 100)
         self.slider_quality.setValue(85)
-        self.slider_quality.setStyleSheet("""
-            QSlider::groove:horizontal { border: 1px solid #444; height: 4px; background: #333; margin: 12px 0; border-radius: 2px; }
-            QSlider::handle:horizontal { background: #3b82f6; border: 1px solid #3b82f6; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; }
-        """)
+        self.slider_quality.setStyleSheet(STYLE_SLIDER_BLUE)
         self.slider_quality.valueChanged.connect(self.update_quality_label)
         qual_layout.addWidget(self.slider_quality)
         tab_convert_layout.addWidget(self.grp_quality)
@@ -121,13 +106,12 @@ class ImageSettingsWidget(QWidget):
         scale_layout = QVBoxLayout(self.grp_scale)
         
         row_scale = QHBoxLayout()
-        self.chk_scale = QCheckBox()
+        self.chk_scale = StyledCheckBox()
         self.chk_scale.setFixedWidth(20)
-        self.chk_scale.setStyleSheet(cb_style)
         self.chk_scale.toggled.connect(self.on_scale_toggled)
         row_scale.addWidget(self.chk_scale)
         
-        self.combo_scale = QComboBox()
+        self.combo_scale = StyledComboBox(height=28)
         self.combo_scale.addItems([
             AppContext.tr("scale_proportion"),
             AppContext.tr("scale_half"), 
@@ -135,18 +119,12 @@ class ImageSettingsWidget(QWidget):
             AppContext.tr("scale_quarter"), 
             AppContext.tr("scale_custom")
         ])
-        self.combo_scale.setFixedHeight(28)
         self.combo_scale.setEnabled(False)
-        self.combo_scale.setStyleSheet(APP_DESIGN['nativelike_combo'])
         self.combo_scale.currentIndexChanged.connect(self.on_scale_mode_changed)
         row_scale.addWidget(self.combo_scale, 1)
         
-        self.inp_scale_percent = QSpinBox()
-        self.inp_scale_percent.setRange(1, 400)
-        self.inp_scale_percent.setValue(100)
+        self.inp_scale_percent = StyledSpinBox(1, 400, step=1, value=100, height=28)
         self.inp_scale_percent.setSuffix("%")
-        self.inp_scale_percent.setFixedHeight(28)
-        self.inp_scale_percent.setStyleSheet(sb_style)
         self.inp_scale_percent.hide()
         self.inp_scale_percent.valueChanged.connect(self.settings_changed.emit)
         row_scale.addWidget(self.inp_scale_percent)
@@ -182,17 +160,12 @@ class ImageSettingsWidget(QWidget):
 
         # Row 1: Checkbox and SpinBox
         row_limit_input = QHBoxLayout()
-        self.chk_limit_size = QCheckBox(AppContext.tr("chk_max_file_size"))
-        self.chk_limit_size.setStyleSheet(cb_style)
+        self.chk_limit_size = StyledCheckBox(AppContext.tr("chk_max_file_size"))
         self.chk_limit_size.toggled.connect(self.on_limit_size_toggled)
         row_limit_input.addWidget(self.chk_limit_size)
 
-        self.sb_limit_size = QSpinBox()
-        self.sb_limit_size.setRange(1, 500)
-        self.sb_limit_size.setValue(10)
+        self.sb_limit_size = StyledSpinBox(1, 500, step=1, value=10, height=28)
         self.sb_limit_size.setSuffix(" MB")
-        self.sb_limit_size.setFixedHeight(28)
-        self.sb_limit_size.setStyleSheet(sb_style)
         self.sb_limit_size.setEnabled(False)
         self.sb_limit_size.valueChanged.connect(self.settings_changed.emit)
         row_limit_input.addWidget(self.sb_limit_size)
@@ -225,11 +198,7 @@ class ImageSettingsWidget(QWidget):
         self.slider_compress_priority.setRange(0, 100)
         self.slider_compress_priority.setValue(50)
         self.slider_compress_priority.setEnabled(False)
-        self.slider_compress_priority.setStyleSheet("""
-            QSlider::groove:horizontal { border: 1px solid #444; height: 4px; background: #333; margin: 6px 0; border-radius: 2px; }
-            QSlider::handle:horizontal { background: #3b82f6; border: 1px solid #3b82f6; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
-            QSlider::handle:horizontal:disabled { background: #555; border-color: #555; }
-        """)
+        self.slider_compress_priority.setStyleSheet(STYLE_SLIDER_BLUE)
         self.slider_compress_priority.valueChanged.connect(self.settings_changed.emit)
         limit_layout.addWidget(self.slider_compress_priority)
         tab_convert_layout.addWidget(self.grp_limit)
@@ -238,16 +207,14 @@ class ImageSettingsWidget(QWidget):
         self.grp_naming = self.create_group_box(AppContext.tr("settings_other"))
         nam_layout = QVBoxLayout(self.grp_naming)
         
-        self.chk_rename = QCheckBox(AppContext.tr("chk_rename"))
+        self.chk_rename = StyledCheckBox(AppContext.tr("chk_rename"))
         self.chk_rename.setChecked(True)
-        self.chk_rename.setStyleSheet(cb_style)
         nam_layout.addWidget(self.chk_rename)
         
         row_nam = QHBoxLayout()
-        self.combo_rename_type = QComboBox()
+        self.combo_rename_type = StyledComboBox(height=28)
         self.combo_rename_type.addItems([AppContext.tr("btn_prefix"), AppContext.tr("btn_postfix")])
         self.combo_rename_type.setCurrentIndex(1)
-        self.combo_rename_type.setStyleSheet(APP_DESIGN['nativelike_combo'])
         row_nam.addWidget(self.combo_rename_type)
         
         self.inp_name_tmpl = QLineEdit("_convert")
@@ -295,7 +262,7 @@ class ImageSettingsWidget(QWidget):
         # Section 1: Save Mode (Dropdown)
         self.grp_repair_mode = self.create_group_box(AppContext.tr("repair_save_mode_title"))
         rep_mode_layout = QVBoxLayout(self.grp_repair_mode)
-        self.combo_repair_mode = QComboBox()
+        self.combo_repair_mode = StyledComboBox(height=28)
         self.combo_repair_mode.addItems([
             AppContext.tr("repair_save_mode_duplicate"),
             AppContext.tr("repair_save_mode_inplace")
@@ -309,7 +276,7 @@ class ImageSettingsWidget(QWidget):
         # Section 2: Operation Type (3 modes)
         self.grp_op_type = self.create_group_box(AppContext.tr("repair_op_type_title"))
         op_type_layout = QVBoxLayout(self.grp_op_type)
-        self.combo_op_type = QComboBox()
+        self.combo_op_type = StyledComboBox(height=28)
         self.combo_op_type.addItems([
             AppContext.tr("repair_op_lossless_ext"),
             AppContext.tr("repair_op_format"),
@@ -324,7 +291,7 @@ class ImageSettingsWidget(QWidget):
         # Section 3A: Scope for Lossless Ext / Format (Only damaged vs All)
         self.grp_repair_scope = self.create_group_box(AppContext.tr("repair_scope_title"))
         rep_scope_layout = QVBoxLayout(self.grp_repair_scope)
-        self.combo_repair_scope = QComboBox()
+        self.combo_repair_scope = StyledComboBox(height=28)
         self.combo_repair_scope.addItems([
             AppContext.tr("repair_scope_damaged"),
             AppContext.tr("repair_scope_all")
@@ -385,7 +352,7 @@ class ImageSettingsWidget(QWidget):
         # Section 3C: Thumbnail Size for EXIF Repair
         self.grp_repair_size = self.create_group_box(AppContext.tr("repair_thumb_size_title"))
         rep_size_layout = QVBoxLayout(self.grp_repair_size)
-        self.combo_thumb_size = QComboBox()
+        self.combo_thumb_size = StyledComboBox(height=28)
         self.combo_thumb_size.addItems([
             AppContext.tr("repair_thumb_160"),
             AppContext.tr("repair_thumb_256"),

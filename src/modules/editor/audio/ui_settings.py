@@ -6,6 +6,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QIntValidator, QColor
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledCheckBox, StyledComboBox, StyledSpinBox
+from modules.shared.ui_theme import STYLE_SLIDER_BLUE
 from ..video.ui_widgets import OutputFolderDropZone
 
 class AudioSettingsWidget(QWidget):
@@ -24,25 +26,16 @@ class AudioSettingsWidget(QWidget):
         layout.setSpacing(15)
         layout.setContentsMargins(10, 0, 0, 0)
 
-        cb_style = """
-            QCheckBox { spacing: 8px; color: #eee; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #666; background: #333; }
-            QCheckBox::indicator:unchecked:hover { border-color: #888; background: #444; }
-            QCheckBox::indicator:checked { background: #3b82f6; border-color: #3b82f6; image: url(src/assets/check.png); }
-        """
         
         # Section 1: Output Format
         grp_format = self.create_group_box(AppContext.tr("settings_audio_format"))
         fmt_layout = QVBoxLayout(grp_format)
-        self.combo_format = QComboBox()
+        self.combo_format = StyledComboBox(height=28)
         self.combo_format.addItems(["MP3", "WAV", "OGG", "FLAC", "M4A", "AAC", "OPUS"])
-        self.combo_format.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_format.setFixedHeight(28)
         self.combo_format.currentIndexChanged.connect(self.on_format_changed)
         fmt_layout.addWidget(self.combo_format)
         
-        self.chk_copy_stream = QCheckBox(AppContext.tr("chk_copy_stream"))
-        self.chk_copy_stream.setStyleSheet(cb_style)
+        self.chk_copy_stream = StyledCheckBox(AppContext.tr("chk_copy_stream"))
         self.chk_copy_stream.toggled.connect(self.on_copy_stream_toggled)
         fmt_layout.addWidget(self.chk_copy_stream)
         layout.addWidget(grp_format)
@@ -77,10 +70,7 @@ class AudioSettingsWidget(QWidget):
         self.slider_bitrate = QSlider(Qt.Orientation.Horizontal)
         self.slider_bitrate.setRange(8, 320)
         self.slider_bitrate.setValue(192)
-        self.slider_bitrate.setStyleSheet("""
-            QSlider::groove:horizontal { border: 1px solid #444; height: 4px; background: #333; margin: 12px 0; border-radius: 2px; }
-            QSlider::handle:horizontal { background: #3b82f6; border: 1px solid #3b82f6; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; }
-        """)
+        self.slider_bitrate.setStyleSheet(STYLE_SLIDER_BLUE)
         self.slider_bitrate.valueChanged.connect(self.update_bitrate_label)
         bit_layout.addWidget(self.slider_bitrate)
         
@@ -97,73 +87,42 @@ class AudioSettingsWidget(QWidget):
         # Sample Rate
         row_sr = QHBoxLayout()
         row_sr.addWidget(QLabel(AppContext.tr("settings_sample_rate") + ":"))
-        self.combo_sr = QComboBox()
+        self.combo_sr = StyledComboBox(height=28)
         self.combo_sr.addItems(["Auto", "44100", "48000", "22050", "11025"])
-        self.combo_sr.setStyleSheet(APP_DESIGN['nativelike_combo'])
         row_sr.addWidget(self.combo_sr)
         adv_layout.addLayout(row_sr)
         
         # Channels
         row_ch = QHBoxLayout()
         row_ch.addWidget(QLabel(AppContext.tr("settings_channels") + ":"))
-        self.combo_ch = QComboBox()
+        self.combo_ch = StyledComboBox(height=28)
         self.combo_ch.addItems(["Auto", "Stereo (2)", "Mono (1)"])
-        self.combo_ch.setStyleSheet(APP_DESIGN['nativelike_combo'])
         row_ch.addWidget(self.combo_ch)
         adv_layout.addLayout(row_ch)
         
         # Max Size
-        sb_style = f"""
-            QSpinBox {{ 
-                background-color: #3d3d3d; 
-                color: white; 
-                border: 1px solid #555; 
-                border-radius: 4px; 
-                padding: 0 4px; 
-            }}
-            QSpinBox:disabled {{ background-color: #2a2a2a; color: #777; border-color: #444; }}
-            QSpinBox::up-button, QSpinBox::down-button {{
-                width: 18px;
-                background: #2a2a2a;
-                border: none;
-            }}
-            QSpinBox::up-button {{ border-top-right-radius: 4px; }}
-            QSpinBox::down-button {{ border-bottom-right-radius: 4px; }}
-            QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: #3a3a3a; }}
-            QSpinBox::up-arrow {{ image: url('{self.chevron_paths["up_active"]}'); width: 10px; height: 10px; }}
-            QSpinBox::down-arrow {{ image: url('{self.chevron_paths["down_active"]}'); width: 10px; height: 10px; }}
-            QSpinBox::up-arrow:disabled {{ image: url('{self.chevron_paths["up_disabled"]}'); }}
-            QSpinBox::down-arrow:disabled {{ image: url('{self.chevron_paths["down_disabled"]}'); }}
-        """
         row_ms = QHBoxLayout()
-        self.chk_max_size = QCheckBox(AppContext.tr("chk_max_file_size"))
-        self.chk_max_size.setStyleSheet(cb_style + "QCheckBox:disabled { color: #555; }")
+        self.chk_max_size = StyledCheckBox(AppContext.tr("chk_max_file_size"))
         self.chk_max_size.toggled.connect(self.toggle_max_size)
         row_ms.addWidget(self.chk_max_size)
         
-        self.inp_max_size = QSpinBox()
-        self.inp_max_size.setRange(1, 20000)
-        self.inp_max_size.setValue(10)
+        self.inp_max_size = StyledSpinBox(1, 20000, step=1, value=10, height=28)
         self.inp_max_size.setSuffix(" MB")
         self.inp_max_size.setEnabled(False)
-        self.inp_max_size.setFixedHeight(28)
-        self.inp_max_size.setStyleSheet(sb_style)
         self.inp_max_size.valueChanged.connect(self.settings_changed.emit)
         row_ms.addWidget(self.inp_max_size)
         adv_layout.addLayout(row_ms)
         
         # Naming
         adv_layout.addSpacing(10)
-        self.chk_rename = QCheckBox(AppContext.tr("chk_rename"))
+        self.chk_rename = StyledCheckBox(AppContext.tr("chk_rename"))
         self.chk_rename.setChecked(True)
-        self.chk_rename.setStyleSheet(cb_style)
         adv_layout.addWidget(self.chk_rename)
         
         row_nam = QHBoxLayout()
-        self.combo_rename_type = QComboBox()
+        self.combo_rename_type = StyledComboBox(height=28)
         self.combo_rename_type.addItems([AppContext.tr("btn_prefix"), AppContext.tr("btn_postfix")])
         self.combo_rename_type.setCurrentIndex(1)
-        self.combo_rename_type.setStyleSheet(APP_DESIGN['nativelike_combo'])
         row_nam.addWidget(self.combo_rename_type)
         
         self.inp_name_tmpl = QLineEdit("_compress")

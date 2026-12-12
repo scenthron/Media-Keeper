@@ -31,14 +31,14 @@ def get_image_dhash(image_path: str, hash_size: int = 8) -> tuple[str | None, st
             
             # Вычисляем стандартное отклонение на 32x32 для надежной оценки монотонности
             img_small = img_gray.resize((32, 32), Image.Resampling.BILINEAR)
-            small_pixels = list(img_small.getdata())
+            small_pixels = list(img_small.get_flattened_data())
             mean_val = sum(small_pixels) / len(small_pixels)
             variance = sum((x - mean_val) ** 2 for x in small_pixels) / len(small_pixels)
             std_dev = math.sqrt(variance)
             
             # Изменение размера для dHash: (hash_size + 1) x hash_size
             img_resized = img_gray.resize((hash_size + 1, hash_size), Image.Resampling.BILINEAR)
-            pixels = list(img_resized.getdata())
+            pixels = list(img_resized.get_flattened_data())
             
             val = 0
             for r in range(hash_size):
@@ -68,13 +68,13 @@ def get_image_ahash(image_path: str, hash_size: int = 8) -> tuple[str | None, st
             
             # Вычисляем стандартное отклонение на 32x32 для надежной оценки монотонности
             img_small = img_gray.resize((32, 32), Image.Resampling.BILINEAR)
-            small_pixels = list(img_small.getdata())
+            small_pixels = list(img_small.get_flattened_data())
             mean_val = sum(small_pixels) / len(small_pixels)
             variance = sum((x - mean_val) ** 2 for x in small_pixels) / len(small_pixels)
             std_dev = math.sqrt(variance)
             
             img_resized = img_gray.resize((hash_size, hash_size), Image.Resampling.BILINEAR)
-            pixels = list(img_resized.getdata())
+            pixels = list(img_resized.get_flattened_data())
             
             mean_val_hash = sum(pixels) / len(pixels)
             
@@ -103,7 +103,7 @@ def get_image_phash(image_path: str, hash_size: int = 8, N: int = 32) -> tuple[s
             
             # Сжимаем до N x N и считаем дисперсию
             img_small = img_gray.resize((N, N), Image.Resampling.BILINEAR)
-            pixels_flat = list(img_small.getdata())
+            pixels_flat = list(img_small.get_flattened_data())
             
             mean_val = sum(pixels_flat) / len(pixels_flat)
             variance = sum((x - mean_val) ** 2 for x in pixels_flat) / len(pixels_flat)

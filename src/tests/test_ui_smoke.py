@@ -164,3 +164,15 @@ def test_shared_styled_components_and_qss_loader(qapp):
 
     for w in (cb, sp_no_btn, dsp, combo):
         w.deleteLater()
+
+
+def test_main_imports_without_circular_error():
+    import subprocess
+
+    result = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.path.insert(0, {SRC_DIR!r}); import main"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == 0, f"Ошибка импорта main.py:\n{result.stderr}"

@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QSize, QTimer, QThread
 from PyQt6.QtGui import QIcon, QPixmap
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledCheckBox
 from modules.shared import ui_theme
 from ui_widgets_base import DropZoneWidget
 from ui_dialogs_generic import silent_info, silent_warning, silent_question
@@ -360,14 +361,8 @@ class AiClassificationTab(QWidget):
         cache_layout = QHBoxLayout()
         cache_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.chk_use_cache = QCheckBox(AppContext.tr("cln_ai_chk_use_cache"))
+        self.chk_use_cache = StyledCheckBox(AppContext.tr("cln_ai_chk_use_cache"))
         self.chk_use_cache.setChecked(True)
-        self.chk_use_cache.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_use_cache.setStyleSheet("""
-            QCheckBox { color: white; font-weight: bold; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
         cache_layout.addWidget(self.chk_use_cache)
         cache_layout.addStretch()
 
@@ -523,8 +518,7 @@ class AiClassificationTab(QWidget):
         top_layout.addLayout(col_params, 1)
 
     def _init_advanced_tab(self, tab_advanced_layout):
-        self.chk_use_gpu = QCheckBox(AppContext.tr("cln_ai_chk_use_gpu"))
-        self.chk_use_gpu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chk_use_gpu = StyledCheckBox(AppContext.tr("cln_ai_chk_use_gpu"))
 
         from modules.cleaner.core_directml import DirectMLManager
         from modules.sorter.logic_config import ConfigManager
@@ -541,24 +535,13 @@ class AiClassificationTab(QWidget):
             self.chk_use_gpu.setToolTip(f"Включение отменено из-за ошибки:\n{err}")
             self.chk_use_gpu.setChecked(False)
         else:
-            self.chk_use_gpu.setStyleSheet("""
-                QCheckBox { color: white; font-weight: bold; font-size: 13px; }
-                QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-                QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-            """)
             self.chk_use_gpu.setToolTip(AppContext.tr("cln_ai_tip_use_gpu"))
             self.chk_use_gpu.setChecked(_use_dml)
 
         self.chk_use_gpu.clicked.connect(self._on_directml_clicked)
         tab_advanced_layout.addWidget(self.chk_use_gpu)
 
-        self.chk_show_faces = QCheckBox(AppContext.tr("cln_ai_chk_show_faces"))
-        self.chk_show_faces.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_show_faces.setStyleSheet("""
-            QCheckBox { color: white; font-weight: bold; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
+        self.chk_show_faces = StyledCheckBox(AppContext.tr("cln_ai_chk_show_faces"))
         self.chk_show_faces.setChecked(True)
         self.chk_show_faces.toggled.connect(self._on_chk_show_faces_toggled)
         tab_advanced_layout.addWidget(self.chk_show_faces)

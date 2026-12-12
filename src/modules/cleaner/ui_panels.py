@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent
 from PyQt6.QtGui import QIcon, QPixmap, QImage, QPainter
 from PyQt6.QtSvg import QSvgRenderer
 from config import AppContext
+from modules.shared.ui_components import StyledCheckBox, StyledComboBox
 from ui_widgets_base import DropZoneWidget, SizeFilterWidget
 from utils_common import format_size
 from .ui_widgets import SourceListItem, CleanSpinBox, ModeBadgeButton, CompactDropZone
@@ -166,14 +167,8 @@ class CleanerSettingsPanel(QWidget):
         cache_layout = QHBoxLayout()
         cache_layout.setContentsMargins(0, 0, 0, 0)
         
-        self.chk_cache = QCheckBox(AppContext.tr("cln_chk_cache"))
-        self.chk_cache.setChecked(True) 
-        self.chk_cache.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_cache.setStyleSheet("""
-            QCheckBox { color: white; font-weight: bold; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
+        self.chk_cache = StyledCheckBox(AppContext.tr("cln_chk_cache"))
+        self.chk_cache.setChecked(True)
         cache_layout.addWidget(self.chk_cache)
         cache_layout.addStretch()
         
@@ -204,11 +199,9 @@ class CleanerSettingsPanel(QWidget):
         
         algo_layout.addLayout(cache_layout)
 
-        self.chk_safe_scan = QCheckBox(AppContext.tr("cln_chk_safe_scan"))
+        self.chk_safe_scan = StyledCheckBox(AppContext.tr("cln_chk_safe_scan"))
         self.chk_safe_scan.setChecked(True)
-        self.chk_safe_scan.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_safe_scan.setToolTip(AppContext.tr("cln_tip_safe_scan"))
-        self.chk_safe_scan.setStyleSheet(self.chk_cache.styleSheet())
         algo_layout.addWidget(self.chk_safe_scan)
         
         # Size Filters
@@ -655,10 +648,8 @@ class CleanerActionBar(QFrame):
         layout.addWidget(self.btn_deselect)
         layout.addStretch() 
         
-        self.chk_preserve = QCheckBox(AppContext.tr("cln_chk_struct"))
+        self.chk_preserve = StyledCheckBox(AppContext.tr("cln_chk_struct"))
         self.chk_preserve.setChecked(True)
-        self.chk_preserve.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_preserve.setStyleSheet("QCheckBox { color: #e0e0e0; font-weight: bold; font-size: 12px; background-color: transparent; border: none; spacing: 8px; } QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #666; background-color: #222; border-radius: 3px; } QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }")
         layout.addWidget(self.chk_preserve)
         
         self.combo_collision = CollisionComboBox()
@@ -996,14 +987,8 @@ class SimilarSettingsPanel(QWidget):
         # Cache line
         cache_layout = QHBoxLayout()
         cache_layout.setContentsMargins(0, 0, 0, 0)
-        self.chk_cache = QCheckBox(AppContext.tr("cln_chk_cache"))
-        self.chk_cache.setChecked(True) 
-        self.chk_cache.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_cache.setStyleSheet("""
-            QCheckBox { color: white; font-weight: bold; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
+        self.chk_cache = StyledCheckBox(AppContext.tr("cln_chk_cache"))
+        self.chk_cache.setChecked(True)
         cache_layout.addWidget(self.chk_cache)
         cache_layout.addStretch()
         
@@ -1058,15 +1043,10 @@ class SimilarSettingsPanel(QWidget):
         self.lbl_algorithm.setStyleSheet("color: white; font-weight: bold; font-size: 13px;")
         algo_select_layout.addWidget(self.lbl_algorithm)
         
-        self.combo_algorithm = QComboBox()
+        self.combo_algorithm = StyledComboBox(height=24)
         self.combo_algorithm.addItems(["pHash (Частотный)", "dHash (Градиентный)", "aHash (Средний)"] if is_ru else ["pHash (Perceptual)", "dHash (Difference)", "aHash (Average)"])
         self.combo_algorithm.setCurrentIndex(0) # pHash по умолчанию
-        self.combo_algorithm.setFixedHeight(24)
         self.combo_algorithm.setFixedWidth(155)
-        self.combo_algorithm.setStyleSheet("""
-            QComboBox { background-color: #333; color: white; border: 1px solid #555; border-radius: 4px; padding-left: 5px; font-weight: bold; }
-            QComboBox QAbstractItemView { background-color: #222; color: white; selection-background-color: #3b82f6; }
-        """)
         algo_select_layout.addWidget(self.combo_algorithm)
         
         # Info icon for algorithm
@@ -1082,23 +1062,15 @@ class SimilarSettingsPanel(QWidget):
         algo_select_layout.addStretch()
         
         # Monotone filter checkbox
-        self.chk_monotone = QCheckBox("Фильтр монотонных" if is_ru else "Filter monotone")
-        self.chk_monotone.setChecked(True) # Включен по умолчанию для тестирования
-        self.chk_monotone.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_monotone.setStyleSheet("""
-            QCheckBox { color: white; font-weight: bold; font-size: 13px; margin-left: 5px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #555; background: #111; }
-            QCheckBox::indicator:checked { background-color: #3b82f6; border-color: #3b82f6; }
-        """)
+        self.chk_monotone = StyledCheckBox("Фильтр монотонных" if is_ru else "Filter monotone")
+        self.chk_monotone.setChecked(True)
         self.chk_monotone.setToolTip(monotone_info_tooltip)
         algo_select_layout.addWidget(self.chk_monotone)
         
-        self.combo_video_frames = QComboBox()
+        self.combo_video_frames = StyledComboBox(height=24)
         self.combo_video_frames.addItems(["1 кадр", "3 кадра", "5 кадров", "10 кадров"] if is_ru else ["1 frame", "3 frames", "5 frames", "10 frames"])
         self.combo_video_frames.setCurrentIndex(2)
-        self.combo_video_frames.setFixedHeight(24)
         self.combo_video_frames.setFixedWidth(90)
-        self.combo_video_frames.setStyleSheet(self.combo_algorithm.styleSheet())
         self.combo_video_frames.setVisible(False)
         self.combo_video_frames.currentIndexChanged.connect(self._on_setting_changed)
         algo_select_layout.addWidget(self.combo_video_frames)
@@ -1114,7 +1086,7 @@ class SimilarSettingsPanel(QWidget):
         self.lbl_media_type.setStyleSheet("color: white; font-weight: bold; font-size: 13px;")
         media_layout.addWidget(self.lbl_media_type)
         
-        self.combo_media_type = QComboBox()
+        self.combo_media_type = StyledComboBox(height=24)
         self.combo_media_type.addItems(["Изображения", "Аудио", "Видео"] if is_ru else ["Images", "Audio", "Video"])
         self.combo_media_type.currentIndexChanged.connect(self._on_media_type_changed)
         
@@ -1136,24 +1108,17 @@ class SimilarSettingsPanel(QWidget):
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
                 item.setToolTip("Требуется скачать ffmpeg и поместить в папку .mediakeeper/bin" if is_ru else "ffmpeg is required. Please download and place in .mediakeeper/bin")
                 
-        self.combo_media_type.setFixedHeight(24)
         self.combo_media_type.setFixedWidth(135)
-        self.combo_media_type.setStyleSheet("""
-            QComboBox { background-color: #333; color: white; border: 1px solid #555; border-radius: 4px; padding-left: 5px; font-weight: bold; }
-            QComboBox QAbstractItemView { background-color: #222; color: white; selection-background-color: #3b82f6; }
-        """)
         media_layout.addWidget(self.combo_media_type)
         
         self.lbl_resolution = QLabel("Точность:" if is_ru else "Depth:")
         self.lbl_resolution.setStyleSheet("color: white; font-weight: bold; font-size: 13px; margin-left: 10px;")
         media_layout.addWidget(self.lbl_resolution)
         
-        self.combo_resolution = QComboBox()
+        self.combo_resolution = StyledComboBox(height=24)
         self.combo_resolution.addItems(["3x3", "8x8", "16x16", "32x32", "64x64"])
         self.combo_resolution.setCurrentIndex(1) # 8x8 by default (теперь это индекс 1)
-        self.combo_resolution.setFixedHeight(24)
         self.combo_resolution.setFixedWidth(70)
-        self.combo_resolution.setStyleSheet(self.combo_media_type.styleSheet())
         media_layout.addWidget(self.combo_resolution)
         
         # Info icon

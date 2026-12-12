@@ -4,6 +4,22 @@ import configparser
 import logging
 from config import APP_DESIGN
 
+
+def get_sort_options(is_ru: bool = True) -> list[tuple[str, str]]:
+    """Единый список режимов сортировки файлов в Сортировщике."""
+    return [
+        ("name_asc", "Имя (А-Я)" if is_ru else "Name (A-Z)"),
+        ("name_desc", "Имя (Я-А)" if is_ru else "Name (Z-A)"),
+        ("type_asc", "Тип файла" if is_ru else "File Type"),
+        ("size_desc", "Размер (По убыванию)" if is_ru else "Size (Large to Small)"),
+        ("size_asc", "Размер (По возрастанию)" if is_ru else "Size (Small to Large)"),
+        ("mtime_desc", "Дата изменения (Новые)" if is_ru else "Date Modified (Newest)"),
+        ("mtime_asc", "Дата изменения (Старые)" if is_ru else "Date Modified (Oldest)"),
+        ("ctime_desc", "Дата создания (Новые)" if is_ru else "Date Created (Newest)"),
+        ("ctime_asc", "Дата создания (Старые)" if is_ru else "Date Created (Oldest)"),
+    ]
+
+
 class ConfigManager:
     DEFAULT_CONFIG = {
         "path_unsort": "", # Empty by default for safety

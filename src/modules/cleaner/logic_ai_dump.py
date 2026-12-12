@@ -130,7 +130,7 @@ def load_dump_info(path: str) -> Dict[str, Any]:
                 pos_faces_count = cur.fetchone()[0]
                 cur.execute("SELECT COUNT(*) FROM faces WHERE is_positive=0")
                 neg_faces_count = cur.fetchone()[0]
-            except:
+            except Exception:
                 pos_faces_count = 0
                 neg_faces_count = 0
             

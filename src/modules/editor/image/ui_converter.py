@@ -144,7 +144,7 @@ class ImageConverterWidget(QWidget):
                 with Image.open(path) as img:
                     w, h = img.size
                     res = f"{w}x{h}"
-            except:
+            except Exception:
                 w, h, res = 0, 0, "?"
 
             real_fmt = detect_real_image_format(path)
@@ -356,7 +356,7 @@ class ImageConverterWidget(QWidget):
                 with Image.open(current_path) as img:
                     w, h = img.size
                     res = f"{w}x{h}"
-            except:
+            except Exception:
                 res = "?"
 
             item_name = self.table.item(i, 1)

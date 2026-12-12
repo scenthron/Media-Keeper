@@ -26,8 +26,8 @@ class ScanWorker(QRunnable):
                     try:
                         fp = os.path.join(root, f)
                         total_size += os.path.getsize(fp)
-                    except: pass
-        except: pass
+                    except Exception: pass
+        except Exception: pass
         try:
             self.signals.result_ready.emit(self.path, file_count, total_size)
         except RuntimeError:

@@ -142,7 +142,7 @@ def smart_move_file(src, dst, progress_callback=None, stop_event=None):
             if stop_event and stop_event.is_set():
                 if os.path.exists(dst):
                     try: os.remove(dst)
-                    except: pass
+                    except Exception: pass
                 return False
                 
             # Copy metadata (timestamp, permissions)
@@ -167,7 +167,7 @@ def smart_move_file(src, dst, progress_callback=None, stop_event=None):
                 # Remove partially copied destination file if it exists
                 if os.path.exists(dst):
                     try: os.remove(dst)
-                    except: pass
+                    except Exception: pass
                 time.sleep(RETRY_DELAY)
                 continue
                 
@@ -175,7 +175,7 @@ def smart_move_file(src, dst, progress_callback=None, stop_event=None):
             logging.error(f"Smart Move Final Failure ({src} -> {dst}): {e}")
             if os.path.exists(dst):
                 try: os.remove(dst)
-                except: pass
+                except Exception: pass
             return False
 
     return False

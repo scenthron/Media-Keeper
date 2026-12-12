@@ -185,7 +185,7 @@ class AiCoreWorker(QRunnable):
                                     valid_files.append(fp)
                                     scanned_files += 1
                                     scanned_bytes += size
-                                except:
+                                except Exception:
                                     pass
 
             total_files = len(valid_files)
@@ -614,7 +614,7 @@ class AiCoreWorker(QRunnable):
                 for mf in g.files:
                     try:
                         total_matched_bytes += os.path.getsize(mf.path)
-                    except:
+                    except Exception:
                         pass
             
             response = AiSearchResponse(groups=response_groups)

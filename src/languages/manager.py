@@ -36,7 +36,7 @@ class LanguageManager:
                         meta = json.load(f)
                         code = meta.get("code", item.upper())
                         langs.append(code)
-                except:
+                except Exception:
                     pass
         
         if "EN" not in langs: langs.insert(0, "EN")

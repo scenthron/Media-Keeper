@@ -431,7 +431,7 @@ class SorterModule(QWidget, UiSetupMixin, FileOpsMixin, PlayerMixin, SorterHotke
                      try:
                          items = [d for d in os.listdir(target_norm) if os.path.isdir(os.path.join(target_norm, d))]
                          items = sorted(items)
-                     except:
+                     except Exception:
                          items = []
                 
                  if filename in items: 
@@ -818,7 +818,7 @@ class SorterModule(QWidget, UiSetupMixin, FileOpsMixin, PlayerMixin, SorterHotke
                          for entry in it:
                              if entry.is_dir() and entry.name != ".mediakeeper":
                                  items.append(entry.name)
-                 except:
+                 except Exception:
                      items = []
                  
                  key_path = os.path.normpath(path)
@@ -1256,7 +1256,7 @@ class SorterModule(QWidget, UiSetupMixin, FileOpsMixin, PlayerMixin, SorterHotke
         size = 0
         try: 
             size = os.path.getsize(self.current_file_path)
-        except: 
+        except Exception: 
             pass
         size_str = format_size(size)
         

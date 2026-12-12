@@ -73,7 +73,7 @@ class TreeStateManager:
             import ctypes
             FILE_ATTRIBUTE_HIDDEN = 0x02
             ctypes.windll.kernel32.SetFileAttributesW(meta_dir, FILE_ATTRIBUTE_HIDDEN)
-        except:
+        except Exception:
             pass
 
         path = TreeStateManager.get_state_path(root_path)

@@ -56,7 +56,7 @@ class FFmpegDownloaderWorker(QThread):
             if os.path.exists(self.download_path):
                 try:
                     os.remove(self.download_path)
-                except:
+                except Exception:
                     pass
             
             self.status_message.emit(AppContext.tr("ffmpeg_start_download"))

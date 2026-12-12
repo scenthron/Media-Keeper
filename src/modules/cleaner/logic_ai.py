@@ -134,7 +134,7 @@ class AiEngine:
         if os.path.exists(old_text_dir):
             try:
                 shutil.rmtree(old_text_dir)
-            except:
+            except Exception:
                 pass
                 
         return freed_bytes
@@ -249,7 +249,7 @@ class AiEngine:
                             if stopped_early:
                                 if os.path.exists(tmp_dest):
                                     try: os.remove(tmp_dest)
-                                    except: pass
+                                    except Exception: pass
                                 return False
 
                             if os.path.exists(tmp_dest) and os.path.getsize(tmp_dest) > 100:
@@ -276,7 +276,7 @@ class AiEngine:
                                         logging.error(f"Ошибка при распаковке {item['name']}: {e}")
                                         if os.path.exists(ort_dir):
                                             try: shutil.rmtree(ort_dir)
-                                            except: pass
+                                            except Exception: pass
                                         return False
                                 
                                 download_success = True
@@ -288,7 +288,7 @@ class AiEngine:
                         logging.warning(f"Сбой загрузки с {url}: {err}")
                         if os.path.exists(dest + ".tmp"):
                             try: os.remove(dest + ".tmp")
-                            except: pass
+                            except Exception: pass
 
                 if not download_success and not (os.path.exists(dest) and os.path.getsize(dest) > 1000):
                     logging.error(f"Не удалось скачать модель: {item['name']}")

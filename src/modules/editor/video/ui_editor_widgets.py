@@ -65,7 +65,7 @@ class WaveformProgressWidget(QFrame):
                 d = self.duration_provider()
                 if d > 0:
                     return d
-            except:
+            except Exception:
                 pass
         return self.duration_ms
 

@@ -218,7 +218,7 @@ def format_compact_count(value: int) -> str:
     try:
         from config import AppContext
         suffix = "к" if AppContext.LANG.upper() == "RU" else "k"
-    except:
+    except Exception:
         suffix = "к"
         
     val = value / 1000.0

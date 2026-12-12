@@ -321,7 +321,7 @@ class LeafNodeWidget(QWidget, SidebarNodeMixin):
             for root, dirs, files in os.walk(self.path):
                 total_files += len(files)
                 total_subfolders += len(dirs)
-        except: pass
+        except Exception: pass
 
         confirm_dlg = QDialog(self)
         confirm_dlg.setWindowTitle(AppContext.tr("msg_del_confirm_title"))

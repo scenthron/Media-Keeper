@@ -248,7 +248,7 @@ class AudioConverterWidget(QWidget):
                     if p and os.path.exists(p):
                         try:
                             total_out_size += os.path.getsize(p)
-                        except:
+                        except Exception:
                             pass
                 
                 # Calculate percentage change
@@ -256,7 +256,7 @@ class AudioConverterWidget(QWidget):
                 if original_size == 0 and os.path.exists(path):
                     try:
                         original_size = os.path.getsize(path)
-                    except:
+                    except Exception:
                         pass
                 
                 if original_size > 0 and total_out_size > 0:

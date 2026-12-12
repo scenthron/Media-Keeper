@@ -800,7 +800,7 @@ class SorterViewerArea(QWidget):
                 try:
                     st = os.stat(fp)
                     file_stats.append((fp, st.st_mtime, st.st_size))
-                except:
+                except Exception:
                     file_stats.append((fp, 0, 0))
             self.list_view.populate(file_stats)
         if self.stack.currentIndex() == 3:

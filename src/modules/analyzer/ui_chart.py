@@ -568,7 +568,7 @@ class AnalyzerPieChart(QGraphicsView):
             try:
                 total, used, free = shutil.disk_usage(path)
                 node_size = total
-            except:
+            except Exception:
                 pass
                 
         if node_size == 0:
@@ -593,7 +593,7 @@ class AnalyzerPieChart(QGraphicsView):
                     'type': 'free_space',
                     'size': free
                 })
-            except:
+            except Exception:
                 pass
                 
         render_queue = [item for item in render_queue if item.get('size', 0) > 0]
@@ -1138,7 +1138,7 @@ class AnalyzerPieChart(QGraphicsView):
             try:
                 total, used, free = shutil.disk_usage(path)
                 node_size = total
-            except: pass
+            except Exception: pass
         
         if node_size == 0: return
 
@@ -1163,7 +1163,7 @@ class AnalyzerPieChart(QGraphicsView):
                     'type': 'free_space',
                     'size': free
                 })
-            except: pass
+            except Exception: pass
 
         current_angle = start_angle
         

@@ -1403,7 +1403,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
             def _on_duration_ready():
                 _init_video_display()
                 try: self.player.durationChanged.disconnect(_on_duration_ready)
-                except: pass
+                except Exception: pass
             self.player.durationChanged.connect(_on_duration_ready)
         
         self.chk_overlay_enable.setEnabled(not is_audio)
@@ -1568,7 +1568,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
             if os.path.exists(temp_img):
                 pix = QPixmap(temp_img)
                 self.waveform_progress.set_waveform(pix)
-        except: pass
+        except Exception: pass
 
     def _get_startupinfo(self):
         if os.name == 'nt':
@@ -1878,7 +1878,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
                 s = int(p[0])
                 ms = int(p[1]) if len(p) > 1 else 0
                 return s * 1000 + ms
-        except: pass
+        except Exception: pass
         return 0
 
     def _update_naming_preview(self):

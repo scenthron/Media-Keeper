@@ -209,7 +209,7 @@ class CategoryWidget(QFrame, SidebarNodeMixin):
                     if entry.is_dir() and entry.name != ".mediakeeper":
                         has_child = True
                         break
-        except: pass
+        except Exception: pass
         self.btn_collapse.setVisible(has_child)
 
     def _on_cache_updated(self, updated_path):
@@ -423,7 +423,7 @@ class CategoryWidget(QFrame, SidebarNodeMixin):
             for root, dirs, files in os.walk(self.path):
                 total_files += len(files)
                 total_subfolders += len(dirs)
-        except: pass
+        except Exception: pass
 
         confirm_dlg = QDialog(self)
         confirm_dlg.setWindowTitle(AppContext.tr("msg_del_confirm_title"))
@@ -576,7 +576,7 @@ class CategoryWidget(QFrame, SidebarNodeMixin):
                 for entry in it:
                     if entry.is_dir() and entry.name != ".mediakeeper":
                         items.append(entry.name)
-        except:
+        except Exception:
             items = []
         
         key_path = os.path.normpath(self.path)
@@ -608,7 +608,7 @@ class CategoryWidget(QFrame, SidebarNodeMixin):
                 try:
                     with os.scandir(fp) as it:
                         has_sub = any(entry.is_dir() for entry in it if entry.name != ".mediakeeper")
-                except:
+                except Exception:
                     pass
             folders_info.append((f, fp, has_sub))
 

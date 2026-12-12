@@ -423,7 +423,7 @@ class VideoSettingsWidget(QWidget):
                     filepath = os.path.join(dirpath, filename)
                     if os.path.exists(filepath):
                         total += os.path.getsize(filepath)
-        except:
+        except Exception:
             pass
         return total
     
@@ -556,7 +556,7 @@ class VideoSettingsWidget(QWidget):
             self.inp_height.setText(str(h))
             self._sync_lock = False
             self.settings_changed.emit()
-        except: pass
+        except Exception: pass
 
     def sync_width(self, text):
         if self._sync_lock or not text or not self.orig_width or not self.orig_height: return
@@ -571,7 +571,7 @@ class VideoSettingsWidget(QWidget):
             self.inp_width.setText(str(w))
             self._sync_lock = False
             self.settings_changed.emit()
-        except: pass
+        except Exception: pass
 
     def on_scale_combo_changed(self):
         idx = self.combo_scale.currentIndex()
@@ -664,7 +664,7 @@ class VideoSettingsWidget(QWidget):
                 try:
                     target_w = int(self.inp_width.text())
                     target_h = int(self.inp_height.text())
-                except:
+                except Exception:
                     target_w, target_h = self.orig_width, self.orig_height
                 
                 settings.update({

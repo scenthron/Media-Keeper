@@ -205,7 +205,7 @@ class SorterTableView(QTableWidget):
             
             try:
                 dt_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
-            except:
+            except Exception:
                 dt_str = ""
             date_item = QTableWidgetItem(dt_str)
             date_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -224,7 +224,7 @@ class SorterTableView(QTableWidget):
             stat = os.stat(path)
             mtime = stat.st_mtime
             size = stat.st_size
-        except:
+        except Exception:
             mtime = 0.0
             size = 0
             
@@ -252,7 +252,7 @@ class SorterTableView(QTableWidget):
         
         try:
             dt_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
-        except:
+        except Exception:
             dt_str = ""
         date_item = QTableWidgetItem(dt_str)
         date_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)

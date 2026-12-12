@@ -975,7 +975,7 @@ class UiSetupMixin:
         session_path = os.path.join(get_app_data_dir(), "virtual_session.json")
         if os.path.exists(session_path):
             try: os.remove(session_path)
-            except: pass
+            except Exception: pass
             
         if hasattr(self, 'lbl_unsort_count'):
             self.lbl_unsort_count.virtual_getter = None

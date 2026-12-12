@@ -334,7 +334,7 @@ def repair_single_image(src_path, s):
 
                 if os.path.exists(target_path):
                     try: os.remove(target_path)
-                    except: pass
+                    except Exception: pass
                 shutil.move(tmp_path, target_path)
 
             logging.info(f"[ImageWorker] Формат файла успешно исправлен в настоящий JPEG: {target_path}")
@@ -346,7 +346,7 @@ def repair_single_image(src_path, s):
                 img.save(tmp_path, 'PNG', optimize=True)
                 if os.path.exists(target_path):
                     try: os.remove(target_path)
-                    except: pass
+                    except Exception: pass
                 shutil.move(tmp_path, target_path)
             logging.info(f"[ImageWorker] Формат файла успешно исправлен в настоящий PNG: {target_path}")
             return target_path, True
@@ -564,11 +564,11 @@ class ImageConverterWorker(QThread):
                     logging.error(f"[ImageWorker] Ошибка на итерации {idx+1}: {e}")
                     if os.path.exists(tmp_path):
                         try: os.remove(tmp_path)
-                        except: pass
+                        except Exception: pass
             
             if os.path.exists(tmp_path):
                 try: os.remove(tmp_path)
-                except: pass
+                except Exception: pass
                 
             if best_path and os.path.exists(best_path):
                 logging.info(f"[ImageWorker] Конвертация завершена. Выбран лучший файл размером {best_size / (1024*1024):.2f} MB")

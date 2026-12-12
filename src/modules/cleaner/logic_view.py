@@ -88,7 +88,7 @@ class ViewMixin:
         
         try:
             self.overlay.cancel_requested.disconnect()
-        except:
+        except Exception:
             pass
         self.overlay.cancel_requested.connect(self.cancel_db_load)
         

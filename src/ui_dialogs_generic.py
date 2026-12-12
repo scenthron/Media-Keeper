@@ -554,7 +554,7 @@ class FolderStatsDialog(QDialog):
                 try:
                     attrs = ctypes.windll.kernel32.GetFileAttributesW(filepath)
                     return attrs != -1 and bool(attrs & 2) # FILE_ATTRIBUTE_HIDDEN = 2
-                except:
+                except Exception:
                     return False
             return False
             
@@ -580,7 +580,7 @@ class FolderStatsDialog(QDialog):
                     fp = os.path.join(root, f)
                     r_files += 1
                     try: r_size += os.path.getsize(fp)
-                    except: pass
+                    except Exception: pass
                     if is_hidden(fp):
                         r_hidden_files += 1
                 
@@ -636,7 +636,7 @@ class FileDeletionConfirmDialog(QDialog):
                 try:
                     if os.path.exists(path):
                         total_size += os.path.getsize(path)
-                except:
+                except Exception:
                     pass
         
         if total_size > 0:
@@ -954,7 +954,7 @@ class MultiFileConflictDialog(QDialog):
                 if os.path.exists(src):
                     size_bytes = os.path.getsize(src)
                     size_str = f" ({format_size(size_bytes)})"
-            except:
+            except Exception:
                 pass
                 
             flbl = QLabel(f"{fn}{size_str}")

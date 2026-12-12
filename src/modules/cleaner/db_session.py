@@ -923,7 +923,7 @@ class SessionDB:
                         try:
                             s = os.stat(f['path'])
                             return (s.st_mtime, s.st_ctime)
-                        except:
+                        except Exception:
                             return (0.0, 0.0)
 
                     survivors = []

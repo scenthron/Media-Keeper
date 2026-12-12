@@ -477,7 +477,7 @@ class CleanerPreviewWidget(QWidget):
                 QTimer.singleShot(10, self.reset_view)
             else:
                 self.show_empty(AppContext.tr("msg_error_file"))
-        except:
+        except Exception:
             self.show_empty(AppContext.tr("msg_error_file"))
 
     def setup_animated(self, path):
@@ -746,7 +746,7 @@ class CleanerPreviewWidget(QWidget):
             try:
                 ctime = datetime.datetime.fromtimestamp(stats.st_ctime)
                 create_str = ctime.strftime("%Y-%m-%d %H:%M:%S")
-            except: create_str = "N/A"
+            except Exception: create_str = "N/A"
             
             data = [
                 (AppContext.tr("cln_meta_name"), os.path.basename(path)),
@@ -772,7 +772,7 @@ class CleanerPreviewWidget(QWidget):
                 self.meta_table.setItem(i, 0, key_item)
                 self.meta_table.setItem(i, 1, val_item)
             self.meta_table.resizeRowsToContents()
-        except: pass
+        except Exception: pass
 
     def toggle_info_panel(self, checked):
         self.meta_table.setVisible(checked)
@@ -816,7 +816,7 @@ class CleanerPreviewWidget(QWidget):
             for pt in pts:
                 x, y = pt[0][0], pt[0][1]
                 poly.append(QPointF(float(x), float(y)))
-        except:
+        except Exception:
             return
             
         poly_item = QGraphicsPolygonItem(poly)

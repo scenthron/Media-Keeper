@@ -331,8 +331,8 @@ class FolderSizeWorker(QThread):
                     try: 
                         total_size += os.path.getsize(fp)
                         file_count += 1
-                    except: pass
-        except: pass
+                    except Exception: pass
+        except Exception: pass
         self.finished.emit(total_size, file_count, folder_count)
 
 class CompactDropZone(QFrame):

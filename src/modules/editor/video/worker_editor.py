@@ -256,7 +256,7 @@ class VideoEditorWorker(QThread):
                     success_all = False
                     if os.path.exists(seg_out):
                         try: os.remove(seg_out)
-                        except: pass
+                        except Exception: pass
                     break
                 else:
                     saved_paths.append(os.path.basename(seg_out))
@@ -433,7 +433,7 @@ class VideoEditorWorker(QThread):
         else:
             if os.path.exists(self.s['output']):
                 try: os.remove(self.s['output'])
-                except: pass
+                except Exception: pass
             self.finished.emit(False, self._format_ffmpeg_error())
 
     def _run_ffmpeg_cmd(self, cmd: list[str], duration: float, start_pct: float, step_pct: float) -> bool:
@@ -586,7 +586,7 @@ class VideoEditorWorker(QThread):
                     if isinstance(val, str):
                         val = val.split('.')[0] # handle float strings
                     return int(val)
-                except: return default
+                except Exception: return default
 
             return {
                 'width': safe_int(stream.get('width'), 1920),

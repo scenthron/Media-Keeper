@@ -385,7 +385,7 @@ class AiFragmentTab(QWidget):
 
                     os.remove(os.path.join(self.temp_dir, f))
 
-        except:
+        except Exception:
 
             pass
 

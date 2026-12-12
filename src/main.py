@@ -9,7 +9,7 @@ os.environ.pop('PYTHONINSPECT', None)
 if hasattr(sys, '__interactivehook__'):
     try:
         del sys.__interactivehook__
-    except:
+    except Exception:
         pass
 
 # --- Инициализация Windows COM (STA) для корректной работы системных диалогов ---

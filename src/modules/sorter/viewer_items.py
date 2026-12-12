@@ -593,7 +593,7 @@ class SorterListItemWidget(QWidget):
         
         file_size = 0
         try: file_size = os.path.getsize(ensure_long_path(filepath))
-        except: pass
+        except Exception: pass
         
         from utils_common import format_size
         self.lbl_size = QLabel(format_size(file_size))

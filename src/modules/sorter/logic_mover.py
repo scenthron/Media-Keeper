@@ -534,11 +534,13 @@ class SorterMoverMixin:
                 
             norm_deleted_set = set(strip_long_path_prefix(os.path.normpath(p)) for p in deleted_paths)
             
-            # Удаляем удаленные файлы из RAM-кэша виртуальной папки
+            # Удаляем удаленные файлы из RAM-кэша (для обычной и виртуальной папки)
             if hasattr(self, '_raw_dir_files') and self._raw_dir_files:
                 self._raw_dir_files = [
-                    f for f in self._raw_dir_files 
-                    if strip_long_path_prefix(os.path.normpath(f['rel_path'])) not in norm_deleted_set
+                    f for f in self._raw_dir_files
+                    if strip_long_path_prefix(os.path.normpath(
+                        os.path.join(self.UNSORT_DIR, f['rel_path']) if self.UNSORT_DIR else f['rel_path']
+                    )) not in norm_deleted_set
                 ]
             
             new_queue = []

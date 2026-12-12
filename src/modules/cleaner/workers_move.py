@@ -4,18 +4,10 @@ import shutil
 import logging
 import threading
 from PyQt6.QtCore import QThread, pyqtSignal
-from utils_io import smart_move_file
+from utils_io import smart_move_file, ensure_long_path
 import secrets
 import random
 import string
-
-def ensure_long_path(path):
-    r"""
-    Ensure the path handles Windows long paths (prefix \\?\).
-    """
-    if os.name == 'nt' and not path.startswith('\\\\?\\'):
-        return '\\\\?\\' + os.path.abspath(path)
-    return path
 
 class SessionMoveWorker(QThread):
     progress_total = pyqtSignal(int, int)

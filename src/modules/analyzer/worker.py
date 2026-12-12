@@ -2,6 +2,7 @@
 import os
 import logging
 from PyQt6.QtCore import QThread, pyqtSignal
+from utils_io import ensure_long_path, strip_long_path_prefix
 
 class AnalyzerWorker(QThread):
     """
@@ -24,16 +25,17 @@ class AnalyzerWorker(QThread):
     def build_tree(self, current_path):
         if not self.is_running: return None
 
+        clean_current = strip_long_path_prefix(current_path)
         node = {
-            'name': os.path.basename(current_path) or current_path,
-            'path': current_path,
+            'name': os.path.basename(clean_current) or clean_current,
+            'path': clean_current,
             'type': 'dir',
             'size': 0,
             'children': []
         }
 
         try:
-            with os.scandir(current_path) as it:
+            with os.scandir(ensure_long_path(current_path)) as it:
                 entries = list(it)
                 
                 for entry in entries:
@@ -43,9 +45,10 @@ class AnalyzerWorker(QThread):
                     if self.scanned_count % 500 == 0:
                         self.progress_update.emit(self.scanned_count)
 
+                    entry_clean_path = strip_long_path_prefix(entry.path)
                     if entry.is_dir(follow_symlinks=False):
                         # Recursive call (No depth limit in Worker to ensure full size calc)
-                        child_node = self.build_tree(entry.path)
+                        child_node = self.build_tree(entry_clean_path)
                         if child_node:
                             node['size'] += child_node['size']
                             node['children'].append(child_node)
@@ -60,7 +63,7 @@ class AnalyzerWorker(QThread):
                             # Add to Tree
                             node['children'].append({
                                 'name': entry.name,
-                                'path': entry.path,
+                                'path': entry_clean_path,
                                 'type': 'file',
                                 'size': size,
                                 'children': []
@@ -74,7 +77,7 @@ class AnalyzerWorker(QThread):
                             self.stats_map[ext]['count'] += 1
                             self.stats_map[ext]['files'].append({
                                 'name': entry.name, 
-                                'path': entry.path, 
+                                'path': entry_clean_path, 
                                 'size': size
                             })
                             
@@ -83,14 +86,14 @@ class AnalyzerWorker(QThread):
         except PermissionError:
             pass
         except Exception as e:
-            logging.error(f"Error scanning {current_path}: {e}")
+            logging.error(f"Error scanning {clean_current}: {e}")
 
         # Sorting logic is handled in the UI/Chart level to keep worker pure
         return node
 
     def run(self):
         logging.info(f"Analyzer started for {self.path} (Full Depth)")
-        if not os.path.exists(self.path):
+        if not os.path.exists(ensure_long_path(self.path)):
             self.finished_analysis.emit({}, {})
             return
 

@@ -58,7 +58,7 @@ def build():
     ]
 
     # Добавляем папки ресурсов динамически, если они существуют
-    data_dirs = ["icons", "launcher", "languages", "assets"]
+    data_dirs = ["icons", "launcher", "languages", "assets", "resources"]
     for d in data_dirs:
         if os.path.exists(d):
             # Используем os.pathsep (; для Windows, : для Unix)

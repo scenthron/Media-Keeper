@@ -1,0 +1,12 @@
+QMenu {
+    background-color: #2b2b2b;
+    color: #eee;
+    border: 1px solid #444;
+}
+QMenu::item {
+    padding: 6px 20px;
+}
+QMenu::item:selected {
+    background-color: #3b82f6;
+    color: white;
+}

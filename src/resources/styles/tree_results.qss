@@ -1,0 +1,27 @@
+QTreeWidget {
+    background-color: #1e1e1e;
+    color: #eee;
+    border: 1px solid #2d2d2d;
+    border-radius: 4px;
+    outline: none;
+}
+QTreeWidget::item {
+    height: 24px;
+    border-bottom: 1px solid #252525;
+}
+QTreeWidget::item:hover {
+    background-color: #282828;
+}
+QTreeWidget::item:selected {
+    background-color: #2563eb;
+    color: white;
+}
+QHeaderView::section {
+    background-color: #252526;
+    color: #aaa;
+    font-weight: bold;
+    padding: 4px 8px;
+    border: none;
+    border-right: 1px solid #333;
+    border-bottom: 1px solid #333;
+}

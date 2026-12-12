@@ -96,7 +96,9 @@ class DuplicateFinderWorker(QThread):
                     hasher.update(start)
                     hasher.update(end)
                     return hasher.hexdigest()
-        except: return None
+        except OSError as e:
+            logging.debug(f'Partial hash failed for {path}: {e}')
+            return None
 
     def get_full_hash(self, path):
         try:
@@ -108,7 +110,9 @@ class DuplicateFinderWorker(QThread):
                     if not chunk: break
                     hasher.update(chunk)
             return hasher.hexdigest()
-        except: return None
+        except OSError as e:
+            logging.debug(f'Full hash failed for {path}: {e}')
+            return None
 
     def get_sparse_hash(self, path, size):
         try:
@@ -132,7 +136,9 @@ class DuplicateFinderWorker(QThread):
                     f.seek(-chunk_size, 2)
                     hasher.update(f.read(chunk_size))
             return "sparse_" + hasher.hexdigest()
-        except: return None
+        except OSError as e:
+            logging.debug(f'Sparse hash failed for {path}: {e}')
+            return None
 
     def is_extension_allowed(self, filename):
         ext = os.path.splitext(filename)[1].lower()
@@ -242,7 +248,8 @@ class DuplicateFinderWorker(QThread):
                             'precalc_hash': h
                         })
                     conn.close()
-                except: pass
+                except Exception as e:
+                    logging.debug(f'Could not read dump file {folder}: {e}')
 
         candidates_size = {s: files for s, files in files_by_size.items() if len(files) > 1}
         if not candidates_size:
@@ -636,7 +643,8 @@ class SimilarScanWorker(QThread):
                     if self.media_type == 0 and ':' in cached_sig:
                         sig, std_dev_str = cached_sig.split(':', 1)
                         try: std_dev = float(std_dev_str)
-                        except: std_dev = 999.0
+                        except ValueError:
+                            std_dev = 999.0
                     else:
                         sig = cached_sig
                         
@@ -645,8 +653,8 @@ class SimilarScanWorker(QThread):
                             from PIL import Image
                             with Image.open(file_data['real_path']) as img:
                                 meta = f"{img.size[0]}x{img.size[1]}"
-                        except:
-                            pass
+                        except Exception as e:
+                            logging.debug(f'Could not read image size: {e}')
                 elif sig and self.media_type == 1:
                     from logic_paths import get_ffprobe_exe
                     ffprobe_exe = get_ffprobe_exe()
@@ -922,7 +930,9 @@ class CreateDumpWorker(QThread):
                     hasher.update(start)
                     hasher.update(f.read(4096))
                     return hasher.hexdigest()
-        except: return None
+        except OSError as e:
+            logging.debug(f'Dump partial hash failed for {path}: {e}')
+            return None
 
     def get_full_hash(self, path, size):
         try:
@@ -956,7 +966,9 @@ class CreateDumpWorker(QThread):
                         if not chunk: break
                         hasher.update(chunk)
                 return hasher.hexdigest()
-        except: return None
+        except OSError as e:
+            logging.debug(f'Dump full hash failed for {path}: {e}')
+            return None
 
     def run(self):
         try:
@@ -973,7 +985,8 @@ class CreateDumpWorker(QThread):
                         for row in cur.fetchall():
                             hashes_to_save.add((row[0], row[1]))
                         conn.close()
-                    except: pass
+                    except Exception as e:
+                        logging.debug(f'Could not merge dump {folder}: {e}')
             
             real_folders = [f for f in self.folders if not f.lower().endswith(".mkdump")]
             all_files = []
@@ -1026,7 +1039,8 @@ class CreateDumpWorker(QThread):
                             
                     if f_hash:
                         hashes_to_save.add((f_hash, size))
-                except: pass
+                except Exception as e:
+                    logging.debug(f'Dump worker skipped file {path}: {e}')
 
             if not self.is_running:
                 self.finished.emit(False, "Остановлено пользователем")

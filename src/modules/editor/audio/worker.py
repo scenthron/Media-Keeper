@@ -1,4 +1,5 @@
 import os
+import logging
 import subprocess
 import json
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -102,8 +103,8 @@ class AudioConverterWorker(QThread):
             if src_size_bytes == 0 and os.path.exists(src_path):
                 try:
                     src_size_bytes = os.path.getsize(src_path)
-                except:
-                    pass
+                except OSError as e:
+                    logging.debug(f"[AudioConverter] Could not read size of {src_path}: {e}")
             src_size_mb = src_size_bytes / (1024 * 1024)
             
             # Если исходный файл больше лимита — отключаем копирование и принудительно перекодируем
@@ -184,7 +185,7 @@ class AudioConverterWorker(QThread):
             cmd.append(out_path)
 
             # 5. Execute
-            print(f"[DEBUG] AudioConverter Running: {' '.join(cmd)}")
+            logging.info(f"[AudioConverter] Running: {' '.join(cmd)}")
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             
@@ -209,7 +210,8 @@ class AudioConverterWorker(QThread):
                         item_pct = min(1.0, secs / duration)
                         global_pct = int(self.current_track_offset + (item_pct * self.current_track_weight * 100))
                         self.file_progress.emit(src_path, global_pct)
-                except: pass
+                except Exception as e:
+                    logging.debug(f"[AudioConverter] Could not parse progress line '{line_str}': {e}")
 
         self.process.wait()
         if self.process.returncode == 0:
@@ -217,10 +219,8 @@ class AudioConverterWorker(QThread):
             self._all_results.append(out_path)
         else:
             # Print last bits of log to console and exception
-            error_preview = "\n".join(full_output_log[-10:]) 
-            print(f"\n[ERROR] AudioConverter Failed!")
-            print(f"[ERROR] CMD: {' '.join(cmd)}")
-            print(f"[ERROR] LAST LOG LINES:\n{error_preview}")
+            error_preview = "\n".join(full_output_log[-10:])
+            logging.error(f"[AudioConverter] Failed! CMD: {' '.join(cmd)}\nLAST LOG LINES:\n{error_preview}")
             raise Exception(f"FFmpeg error: {full_output_log[-1] if full_output_log else 'Unknown'}")
 
     def get_source_bitrate(self, path, ffprobe_exe):
@@ -232,10 +232,14 @@ class AudioConverterWorker(QThread):
             data = json.loads(res)
             br = int(data.get('format', {}).get('bit_rate', 0))
             return br // 1000 # To kbps
-        except: return 0
+        except Exception as e:
+            logging.debug(f"[AudioConverter] Could not read bitrate for {path}: {e}")
+            return 0
 
     def stop(self):
         self.is_running = False
         if self.process:
-            try: self.process.terminate()
-            except: pass
+            try:
+                self.process.terminate()
+            except Exception as e:
+                logging.debug(f"[AudioConverter] Could not terminate FFmpeg process: {e}")

@@ -1,4 +1,5 @@
 import os
+import logging
 import tempfile
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, 
@@ -139,8 +140,8 @@ class FastSearchDropArea(QListWidget):
                     data = pil_img.tobytes("raw", "RGB")
                     img = QImage(data, pil_img.width, pil_img.height, pil_img.width * 3, QImage.Format.Format_RGB888).copy()
                     pixmap = QPixmap.fromImage(img)
-            except:
-                pass
+            except Exception as e:
+                logging.debug(f"Could not generate fallback thumbnail for {path}: {e}")
                 
         if not pixmap.isNull():
             scaled = pixmap.scaled(48, 48, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -230,8 +231,10 @@ class FastSearchDropArea(QListWidget):
                 if e.pos().x() >= rect.right() - 20 and e.pos().y() <= rect.top() + 20:
                     path_to_remove = item.data(Qt.ItemDataRole.UserRole)
                     self.paths.remove(path_to_remove)
-                    try: os.remove(path_to_remove)
-                    except: pass
+                    try:
+                        os.remove(path_to_remove)
+                    except OSError as e:
+                        logging.debug(f"Could not remove fast search item {path_to_remove}: {e}")
                     self.takeItem(self.row(item))
                     self.delegate.hovered_index = None
                     self.paths_changed.emit()
@@ -252,8 +255,10 @@ class FastSearchDropArea(QListWidget):
             
     def clear_items(self):
         for p in self.paths:
-            try: os.remove(p)
-            except: pass
+            try:
+                os.remove(p)
+            except OSError as e:
+                logging.debug(f"Could not remove fast search temp file {p}: {e}")
         self.clear()
         self.paths = []
         self.btn_clear.hide()
@@ -272,8 +277,10 @@ class AiFastSearchWidget(QWidget):
     def _init_temp_dir(self):
         temp_dir = os.path.join(get_app_data_dir(), "Ai_assets", "Temp", "FastSearch")
         if os.path.exists(temp_dir):
-            try: shutil.rmtree(temp_dir)
-            except: pass
+            try:
+                shutil.rmtree(temp_dir)
+            except OSError as e:
+                logging.debug(f"Could not clear fast search temp dir {temp_dir}: {e}")
         os.makedirs(temp_dir, exist_ok=True)
         
     def _init_ui(self):
@@ -370,8 +377,10 @@ class AiFastSearchWidget(QWidget):
     def generate_temp_dump(self) -> str:
         temp_file = os.path.join(tempfile.gettempdir(), "_fast_search.mkaidump")
         if os.path.exists(temp_file):
-            try: os.remove(temp_file)
-            except: pass
+            try:
+                os.remove(temp_file)
+            except OSError as e:
+                logging.debug(f"Could not remove previous fast search dump {temp_file}: {e}")
             
         save_dump(
             path=temp_file,

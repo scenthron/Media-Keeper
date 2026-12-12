@@ -12,12 +12,14 @@ from typing import Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QLineEdit, QPushButton, QLabel,
-    QCheckBox, QSpinBox, QDoubleSpinBox, QFileDialog, QSizePolicy
+    QCheckBox, QComboBox, QSpinBox, QDoubleSpinBox, QFileDialog, QSizePolicy,
+    QAbstractSpinBox
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QIcon
 
 from config import AppContext
+from modules.shared.style_loader import load_qss
 from modules.shared.ui_theme import (
     BG_INPUT, BG_HOVER, BG_CONTAINER, BORDER_MEDIUM, BORDER_FOCUS,
     COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_DANGER, COLOR_DANGER_HOVER,
@@ -43,108 +45,25 @@ class StyledCheckBox(QCheckBox):
     smooth hover highlights, and crisp SVG checkmark.
     """
 
-    STYLE = f"""
-        QCheckBox {{
-            color: {TEXT_PRIMARY};
-            font-size: 13px;
-            font-weight: bold;
-            spacing: 8px;
-            background: transparent;
-        }}
-        QCheckBox:disabled {{
-            color: #6b7280;
-        }}
-        QCheckBox::indicator {{
-            width: 16px;
-            height: 16px;
-            border: 1px solid #6b7280;
-            border-radius: 3px;
-            background-color: #374151;
-        }}
-        QCheckBox::indicator:hover {{
-            border-color: {COLOR_PRIMARY};
-            background-color: #4b5563;
-        }}
-        QCheckBox::indicator:disabled {{
-            border-color: #4b5563;
-            background-color: #1f2937;
-        }}
-        QCheckBox::indicator:checked {{
-            background-color: {COLOR_PRIMARY};
-            border-color: {COLOR_PRIMARY};
-            image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMy44NiAzLjY2YS41LjUgMCAwIDEgLjA4LjdsLTcgOGEuNS41IDAgMCAxLS43MiAwbC0zLjUtNGEuNS41IDAgMSAxIC43Ni0uNjRMNi41IDExLjIybDYuNjYtNy42YS41LjUgMCAwIDEgLjctLjA2eiIvPjwvc3ZnPg==);
-        }}
-        QCheckBox::indicator:checked:hover {{
-            background-color: {COLOR_PRIMARY_HOVER};
-            border-color: {COLOR_PRIMARY_HOVER};
-        }}
-    """
-
     def __init__(self, text: str = "", parent: Optional[QWidget] = None):
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet(self.STYLE)
+        self.setStyleSheet(load_qss("styled_checkbox.qss"))
 
 
 # ---------------------------------------------------------------------------
 # 2. StyledSpinBox & StyledDoubleSpinBox
 # ---------------------------------------------------------------------------
-def _get_spinbox_qss() -> str:
-    up_arrow = get_icon_path("chevron-up.svg")
-    down_arrow = get_icon_path("chevron-down.svg")
-    return f"""
-        QSpinBox, QDoubleSpinBox {{
-            background-color: {BG_INPUT};
-            color: {TEXT_PRIMARY};
-            border: 1px solid {BORDER_MEDIUM};
-            border-radius: 4px;
-            font-size: 13px;
-            font-weight: bold;
-            padding-left: 8px;
-            padding-right: 26px;
-            min-height: 26px;
-        }}
-        QSpinBox:focus, QDoubleSpinBox:focus {{
-            border-color: {BORDER_FOCUS};
-        }}
-        QSpinBox::up-button, QDoubleSpinBox::up-button {{
-            subcontrol-origin: border;
-            subcontrol-position: top right;
-            width: 22px;
-            height: 14px;
-            background: #2a2a2a;
-            border-left: 1px solid #444;
-            border-bottom: 1px solid #444;
-            border-top-right-radius: 4px;
-        }}
-        QSpinBox::down-button, QDoubleSpinBox::down-button {{
-            subcontrol-origin: border;
-            subcontrol-position: bottom right;
-            width: 22px;
-            height: 14px;
-            background: #2a2a2a;
-            border-left: 1px solid #444;
-            border-bottom-right-radius: 4px;
-        }}
-        QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
-        QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
-            background: #444444;
-        }}
-        QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed,
-        QSpinBox::down-button:pressed, QDoubleSpinBox::down-button:pressed {{
-            background: {COLOR_PRIMARY};
-        }}
-        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
-            image: url('{up_arrow}');
-            width: 10px;
-            height: 10px;
-        }}
-        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
-            image: url('{down_arrow}');
-            width: 10px;
-            height: 10px;
-        }}
-    """
+def _get_spinbox_qss(show_buttons: bool = True) -> str:
+    return load_qss(
+        "styled_spinbox.qss",
+        replacements={
+            "{{UP_ARROW}}": get_icon_path("chevron-up.svg"),
+            "{{DOWN_ARROW}}": get_icon_path("chevron-down.svg"),
+            "{{PADDING_RIGHT}}": "26" if show_buttons else "8",
+            "{{BTN_WIDTH}}": "22" if show_buttons else "0",
+        },
+    )
 
 
 class StyledSpinBox(QSpinBox):
@@ -159,14 +78,18 @@ class StyledSpinBox(QSpinBox):
         max_val: int = 100,
         step: int = 1,
         value: int = 0,
-        parent: Optional[QWidget] = None
+        parent: Optional[QWidget] = None,
+        show_buttons: bool = True,
+        height: int = 28,
     ):
         super().__init__(parent)
         self.setRange(min_val, max_val)
         self.setSingleStep(step)
         self.setValue(value)
-        self.setFixedHeight(28)
-        self.setStyleSheet(_get_spinbox_qss())
+        self.setFixedHeight(height)
+        if not show_buttons:
+            self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setStyleSheet(_get_spinbox_qss(show_buttons=show_buttons))
 
 
 class StyledDoubleSpinBox(QDoubleSpinBox):
@@ -182,15 +105,44 @@ class StyledDoubleSpinBox(QDoubleSpinBox):
         step: float = 0.1,
         decimals: int = 2,
         value: float = 0.0,
-        parent: Optional[QWidget] = None
+        parent: Optional[QWidget] = None,
+        show_buttons: bool = True,
+        height: int = 28,
     ):
         super().__init__(parent)
         self.setRange(min_val, max_val)
         self.setSingleStep(step)
         self.setDecimals(decimals)
         self.setValue(value)
-        self.setFixedHeight(28)
-        self.setStyleSheet(_get_spinbox_qss())
+        self.setFixedHeight(height)
+        if not show_buttons:
+            self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setStyleSheet(_get_spinbox_qss(show_buttons=show_buttons))
+
+
+# ---------------------------------------------------------------------------
+# 2b. StyledComboBox
+# ---------------------------------------------------------------------------
+class StyledComboBox(QComboBox):
+    """
+    Standardized dark-theme combobox with custom SVG chevron arrow and
+    dark QAbstractItemView popup (eliminates white system backgrounds on Windows).
+    """
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        height: int = 28,
+    ):
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(height)
+        self.setStyleSheet(
+            load_qss(
+                "styled_combobox.qss",
+                replacements={"{{DOWN_ARROW}}": get_icon_path("chevron-down.svg")},
+            )
+        )
 
 
 # ---------------------------------------------------------------------------

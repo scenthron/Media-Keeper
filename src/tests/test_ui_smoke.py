@@ -136,3 +136,31 @@ def test_all_referenced_svg_icons_exist():
         "Найдены ссылки на отсутствующие SVG-иконки в src/icons/: "
         + ", ".join(f"{name} ({', '.join(refs[:3])})" for name, refs in sorted(missing.items()))
     )
+
+
+def test_shared_styled_components_and_qss_loader(qapp):
+    from modules.shared.style_loader import load_qss
+    from modules.shared.ui_components import (
+        StyledCheckBox, StyledSpinBox, StyledDoubleSpinBox, StyledComboBox
+    )
+
+    assert load_qss("slider_blue.qss")
+    assert load_qss("styled_checkbox.qss")
+    assert load_qss("styled_spinbox.qss")
+    assert load_qss("styled_combobox.qss")
+
+    cb = StyledCheckBox("Test")
+    sp_no_btn = StyledSpinBox(0, 10, show_buttons=False, height=34)
+    dsp = StyledDoubleSpinBox(0.0, 1.0, step=0.05, decimals=3, height=30)
+    combo = StyledComboBox(height=30)
+
+    assert sp_no_btn.height() == 34
+    assert dsp.decimals() == 3
+    assert dsp.height() == 30
+    assert combo.height() == 30
+    assert "{{" not in cb.styleSheet()
+    assert "{{" not in sp_no_btn.styleSheet()
+    assert "{{" not in combo.styleSheet()
+
+    for w in (cb, sp_no_btn, dsp, combo):
+        w.deleteLater()

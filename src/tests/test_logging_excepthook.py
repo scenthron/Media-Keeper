@@ -2,6 +2,7 @@ import os
 import sys
 import logging
 import tempfile
+from unittest.mock import patch
 from main import global_excepthook
 
 def test_excepthook_logging():
@@ -20,12 +21,13 @@ def test_excepthook_logging():
         file_handler.setFormatter(logging.Formatter('%(message)s'))
         root_logger.addHandler(file_handler)
         
-        # Имитируем вызов excepthook
-        try:
-            raise ValueError("Test error for excepthook")
-        except ValueError as e:
-            exctype, value, tb = sys.exc_info()
-            global_excepthook(exctype, value, tb)
+        # Имитируем вызов excepthook (подавляем модальный QMessageBox.exec в тестах)
+        with patch("PyQt6.QtWidgets.QMessageBox.exec", return_value=0):
+            try:
+                raise ValueError("Test error for excepthook")
+            except ValueError:
+                exctype, value, tb = sys.exc_info()
+                global_excepthook(exctype, value, tb)
             
         # Сбрасываем хендлер
         file_handler.close()

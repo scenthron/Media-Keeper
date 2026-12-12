@@ -39,9 +39,13 @@ def get_feature(img_url, detector, arcface_session):
     return feature
 
 def test_similarity():
+    import pytest
     scrfd_path = os.path.expanduser('~/.mediakeeper/models/det_10g.onnx')
     arcface_path = os.path.expanduser('~/.mediakeeper/models/w600k_r50.onnx')
-    
+
+    if not (os.path.exists(scrfd_path) and os.path.exists(arcface_path)):
+        pytest.skip("ONNX-модели лиц (det_10g.onnx, w600k_r50.onnx) не установлены локально")
+
     detector = SCRFD(scrfd_path)
     arcface_session = ort.InferenceSession(arcface_path, providers=['CPUExecutionProvider'])
     

@@ -17,6 +17,7 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledCheckBox, StyledComboBox, StyledSpinBox, StyledDoubleSpinBox
 from logic_paths import get_ffmpeg_exe, get_ffprobe_exe
 from .ui_widgets import OutputFolderDropZone, IntegratedDropZone
 from ..ui_ffmpeg_notice import FFmpegNoticeWidget
@@ -779,8 +780,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         lay_overlay = sec_overlay.content_layout
         lay_overlay.setSpacing(8)
 
-        self.chk_overlay_enable = QCheckBox(AppContext.tr("ovl_enable"))
-        self.chk_overlay_enable.setStyleSheet(f"QCheckBox {{ border: none; background: transparent; color: #eee; font-size: 12px; font-weight: bold; }} QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid #555; background: #333; border-radius: 3px; }} QCheckBox::indicator:checked {{ background-color: {APP_DESIGN['accent_color']}; border-color: {APP_DESIGN['accent_color']}; }} QCheckBox:disabled {{ color: #555; }}")
+        self.chk_overlay_enable = StyledCheckBox(AppContext.tr("ovl_enable"))
         self.chk_overlay_enable.toggled.connect(self._on_overlay_toggled)
         self.chk_overlay_enable.setEnabled(False)
         self.chk_overlay_enable.setToolTip(AppContext.tr("tooltip_overlay_enable"))
@@ -801,37 +801,8 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.slider_overlay_val.setToolTip("Регулировка прозрачности или силы размытия наложения" if AppContext.is_ru() else "Adjust overlay transparency or blur strength")
         row_opacity.addWidget(self.slider_overlay_val)
 
-        self.spin_overlay_val = QSpinBox()
-        self.spin_overlay_val.setRange(0, 100)
-        self.spin_overlay_val.setValue(100)
-        self.spin_overlay_val.setFixedHeight(34)
+        self.spin_overlay_val = StyledSpinBox(0, 100, step=1, value=100, height=34)
         self.spin_overlay_val.setMinimumWidth(75)
-        _overlay_spin_style = (
-            "QSpinBox, QDoubleSpinBox {"
-            "  background: #1e1e2e;"
-            "  color: #a0f0a0;"
-            "  border: 1px solid #3a3a5a;"
-            "  border-radius: 6px;"
-            "  font-size: 11px;"
-            "  font-weight: bold;"
-            "  padding: 2px 2px 2px 4px;"
-            "}"
-            "QSpinBox:disabled, QDoubleSpinBox:disabled { color: #4a5a4a; border-color: #2a2a3a; background: #1a1a1a; }"
-            "QSpinBox:focus, QDoubleSpinBox:focus { border-color: #4ade80; }"
-            "QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
-            "  width: 18px;"
-            "  background: #2a2a3e;"
-            "  border: none;"
-            "}"
-            "QSpinBox::up-button, QDoubleSpinBox::up-button { border-top-right-radius: 5px; }"
-            "QSpinBox::down-button, QDoubleSpinBox::down-button { border-bottom-right-radius: 5px; }"
-            "QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover { background: #3a3a5a; }"
-            f"QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url('{self.chevron_paths['up_active']}'); width: 10px; height: 10px; }}"
-            f"QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url('{self.chevron_paths['down_active']}'); width: 10px; height: 10px; }}"
-            f"QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled {{ image: url('{self.chevron_paths['up_disabled']}'); }}"
-            f"QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled {{ image: url('{self.chevron_paths['down_disabled']}'); }}"
-        )
-        self.spin_overlay_val.setStyleSheet(_overlay_spin_style)
         self.spin_overlay_val.setEnabled(False)
         self.spin_overlay_val.setToolTip("Точное значение интенсивности или прозрачности наложения в процентах" if AppContext.is_ru() else "Exact overlay intensity or transparency percentage")
         row_opacity.addWidget(self.spin_overlay_val)
@@ -841,10 +812,8 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.spin_overlay_val.valueChanged.connect(self.slider_overlay_val.setValue)
         self.slider_overlay_val.valueChanged.connect(self._on_overlay_val_changed)
 
-        self.combo_overlay_type = QComboBox()
+        self.combo_overlay_type = StyledComboBox(height=30)
         self.combo_overlay_type.addItems([AppContext.tr("ovl_type_img"), AppContext.tr("ovl_type_region"), AppContext.tr("ovl_type_blur")])
-        self.combo_overlay_type.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_overlay_type.setFixedHeight(30)
         self.combo_overlay_type.currentIndexChanged.connect(self._on_overlay_type_changed)
         self.combo_overlay_type.setEnabled(False)
         self.combo_overlay_type.setToolTip("Выберите тип наложения: Рисунок (картинка), Цветокоррекция (плашка цвета) или Размытие" if AppContext.is_ru() else "Select overlay type: Image (picture), Color Correction (solid color) or Blur")
@@ -916,8 +885,7 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         pg_img_l.addLayout(row_img_btns)
 
         # Чекбокс отскакивающего / случайного движения изображения
-        self.chk_overlay_bounce = QCheckBox(AppContext.tr("ovl_bounce"))
-        self.chk_overlay_bounce.setStyleSheet(f"QCheckBox {{ border: none; background: transparent; color: #eee; font-size: 11px; }} QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid #555; background: #333; border-radius: 3px; }} QCheckBox::indicator:checked {{ background-color: {APP_DESIGN['accent_color']}; border-color: {APP_DESIGN['accent_color']}; }} QCheckBox:disabled {{ color: #555; }}")
+        self.chk_overlay_bounce = StyledCheckBox(AppContext.tr("ovl_bounce"))
         self.chk_overlay_bounce.setToolTip(AppContext.tr("tooltip_ovl_bounce"))
         self.chk_overlay_bounce.toggled.connect(self._on_overlay_bounce_toggled)
         pg_img_l.addWidget(self.chk_overlay_bounce)
@@ -937,15 +905,9 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.lbl_bounce_speed.setToolTip(AppContext.tr("tooltip_bounce_speed"))
         row_speed.addWidget(self.lbl_bounce_speed)
 
-        self.spin_bounce_speed = QDoubleSpinBox()
-        self.spin_bounce_speed.setRange(0.10, 2.00)
-        self.spin_bounce_speed.setValue(1.00)
-        self.spin_bounce_speed.setSingleStep(0.05)
-        self.spin_bounce_speed.setDecimals(2)
+        self.spin_bounce_speed = StyledDoubleSpinBox(0.10, 2.00, step=0.05, decimals=2, value=1.00, height=26)
         self.spin_bounce_speed.setSuffix("x")
-        self.spin_bounce_speed.setFixedHeight(26)
         self.spin_bounce_speed.setFixedWidth(68)
-        self.spin_bounce_speed.setStyleSheet(_overlay_spin_style)
         self.spin_bounce_speed.setToolTip(AppContext.tr("tooltip_bounce_speed"))
         row_speed.addWidget(self.spin_bounce_speed)
 
@@ -972,14 +934,9 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.lbl_bounce_angle.setToolTip(AppContext.tr("tooltip_bounce_angle"))
         row_angle.addWidget(self.lbl_bounce_angle)
 
-        self.spin_bounce_angle = QSpinBox()
-        self.spin_bounce_angle.setRange(15, 75)
-        self.spin_bounce_angle.setValue(45)
-        self.spin_bounce_angle.setSingleStep(1)
+        self.spin_bounce_angle = StyledSpinBox(15, 75, step=1, value=45, height=26)
         self.spin_bounce_angle.setSuffix("°")
-        self.spin_bounce_angle.setFixedHeight(26)
         self.spin_bounce_angle.setFixedWidth(68)
-        self.spin_bounce_angle.setStyleSheet(_overlay_spin_style)
         self.spin_bounce_angle.setToolTip(AppContext.tr("tooltip_bounce_angle"))
         row_angle.addWidget(self.spin_bounce_angle)
 
@@ -1184,11 +1141,9 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.lbl_codec.setToolTip(AppContext.tr("tooltip_video_codec"))
         lay_encode.addWidget(self.lbl_codec)
         
-        self.combo_video_codec = QComboBox()
+        self.combo_video_codec = StyledComboBox(height=26)
         self.combo_video_codec.addItem("H.264 (AVC)", "libx264")
         self.combo_video_codec.addItem("H.265 (HEVC)", "libx265")
-        self.combo_video_codec.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_video_codec.setFixedHeight(26)
         self.combo_video_codec.setToolTip(AppContext.tr("tooltip_video_codec_desc"))
         lay_encode.addWidget(self.combo_video_codec)
 
@@ -1197,13 +1152,11 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.lbl_quality.setToolTip(AppContext.tr("tooltip_video_quality"))
         lay_encode.addWidget(self.lbl_quality)
         
-        self.combo_video_quality = QComboBox()
+        self.combo_video_quality = StyledComboBox(height=26)
         self.combo_video_quality.addItem(AppContext.tr("combo_quality_high"), 17)
         self.combo_video_quality.addItem(AppContext.tr("combo_quality_medium"), 23)
         self.combo_video_quality.addItem(AppContext.tr("combo_quality_low"), 28)
         self.combo_video_quality.setCurrentIndex(0)
-        self.combo_video_quality.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_video_quality.setFixedHeight(26)
         self.combo_video_quality.setToolTip(AppContext.tr("tooltip_video_quality_desc"))
         lay_encode.addWidget(self.combo_video_quality)
 
@@ -1212,11 +1165,9 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         self.lbl_preset.setToolTip(AppContext.tr("tooltip_preset_speed"))
         lay_encode.addWidget(self.lbl_preset)
         
-        self.combo_video_preset = QComboBox()
+        self.combo_video_preset = StyledComboBox(height=26)
         self.combo_video_preset.addItems(["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"])
         self.combo_video_preset.setCurrentText("medium")
-        self.combo_video_preset.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_video_preset.setFixedHeight(26)
         self.combo_video_preset.setToolTip(AppContext.tr("tooltip_preset_desc"))
         lay_encode.addWidget(self.combo_video_preset)
 
@@ -1253,16 +1204,14 @@ class VideoEditorWidget(QWidget, EditorPlaybackMixin, EditorCropMixin, EditorOve
         rename_layout.setSpacing(4)
         row_rename = QHBoxLayout()
         row_rename.setSpacing(8)
-        self.chk_rename = QCheckBox(AppContext.tr("chk_rename"))
+        self.chk_rename = StyledCheckBox(AppContext.tr("chk_rename"))
         self.chk_rename.setChecked(True)
-        self.chk_rename.setStyleSheet(f"QCheckBox {{ background-color: transparent; color: #eee; spacing: 5px; font-size: 12px; font-weight: bold; }} QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid #555; border-radius: 3px; background: #333; }} QCheckBox::indicator:checked {{ background-color: {APP_DESIGN['accent_color']}; border-color: {APP_DESIGN['accent_color']}; }}")
         row_rename.addWidget(self.chk_rename)
         
-        self.combo_naming = QComboBox()
+        self.combo_naming = StyledComboBox(height=28)
         self.combo_naming.addItems([AppContext.tr("combo_naming_prefix"), AppContext.tr("combo_naming_postfix")])
         self.combo_naming.setCurrentIndex(1)
         self.combo_naming.setFixedWidth(100)
-        self.combo_naming.setStyleSheet(APP_DESIGN['nativelike_combo'])
         row_rename.addWidget(self.combo_naming)
         
         self.inp_naming = QLineEdit(AppContext.tr("inp_naming_template"))

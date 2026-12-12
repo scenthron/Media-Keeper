@@ -14,6 +14,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QUrl, QTimer, QStringListModel, QSize
 from PyQt6.QtGui import QAction, QDesktopServices, QKeyEvent, QIcon, QPixmap, QPainter, QPen, QBrush, QColor, QPainterPath, QTransform
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledComboBox
 from .worker import AnalyzerWorker
 from .ui_chart import AnalyzerPieChart
 from .ui_tables import SummaryTable, FileDetailTree
@@ -303,10 +304,9 @@ class AnalyzerWidget(QWidget):
         self.lbl_nesting = QLabel(AppContext.tr("lbl_nesting"))
         ft_layout.addWidget(self.lbl_nesting)
         
-        self.cb_depth = QComboBox()
+        self.cb_depth = StyledComboBox(height=28)
         self.cb_depth.addItems(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
         self.cb_depth.setCurrentIndex(4) # Default 5
-        self.cb_depth.setStyleSheet("background: #333; color: white; padding: 4px;")
         self.cb_depth.currentIndexChanged.connect(self.on_depth_changed)
         ft_layout.addWidget(self.cb_depth)
         

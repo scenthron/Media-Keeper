@@ -7,6 +7,8 @@ from PyQt6.QtCore import Qt, pyqtSignal, QThread
 from PyQt6.QtGui import QIntValidator, QCursor, QColor, QFont
 
 from config import AppContext, APP_DESIGN
+from modules.shared.ui_components import StyledCheckBox, StyledComboBox, StyledSpinBox
+from modules.shared.ui_theme import STYLE_SLIDER_BLUE
 from .ui_widgets import OutputFolderDropZone
 
 class HWDetectWorker(QThread):
@@ -81,40 +83,17 @@ class VideoSettingsWidget(QWidget):
         layout.setSpacing(20)
         layout.setContentsMargins(10, 0, 0, 0)
 
-        # Helper styles
-        cb_style = """
-            QCheckBox { spacing: 8px; color: #eee; font-size: 13px; }
-            QCheckBox::indicator { width: 18px; height: 18px; border-radius: 3px; border: 1px solid #666; background: #333; }
-            QCheckBox::indicator:unchecked:hover { border-color: #888; background: #444; }
-            QCheckBox::indicator:checked { background: #3b82f6; border-color: #3b82f6; image: url(src/assets/check.png); }
-            QCheckBox::indicator:checked:hover { background: #2563eb; }
-        """
-        
         # Style for the view (dropdown list) to show disabled items clearly
         combo_view_style = "QListView::item:disabled { color: #555555; background: #2a2a2a; }"
         
-        sb_style = """
-            QSpinBox { 
-                background-color: #3d3d3d; 
-                color: white; 
-                border: 1px solid #555; 
-                border-radius: 4px; 
-                padding: 0 4px; 
-            }
-            QSpinBox:disabled { background-color: #2a2a2a; color: #777; border-color: #444; }
-        """
-
         # Section 1: Output Format
         grp_format = self.create_group_box(AppContext.tr("settings_output_format"))
         fmt_layout = QVBoxLayout(grp_format)
-        self.combo_format = QComboBox()
+        self.combo_format = StyledComboBox(height=28)
         self.combo_format.addItems(["MP4 (H.264)", "MP4 (H.265)", "MKV", "MOV", "AVI", "WebM"])
-        self.combo_format.setStyleSheet(APP_DESIGN['nativelike_combo'])
-        self.combo_format.setFixedHeight(28)
         fmt_layout.addWidget(self.combo_format)
         
-        self.chk_hw_accel = QCheckBox("Аппаратное ускорение (GPU)")
-        self.chk_hw_accel.setStyleSheet(cb_style)
+        self.chk_hw_accel = StyledCheckBox("Аппаратное ускорение (GPU)")
         self.chk_hw_accel.setToolTip("Ускоряет кодирование с помощью видеокарты" if AppContext.is_ru() else "Accelerates encoding using GPU")
         self.chk_hw_accel.clicked.connect(self.on_hw_accel_clicked)
         self.chk_hw_accel.clicked.connect(self.save_config)
@@ -213,7 +192,7 @@ class VideoSettingsWidget(QWidget):
         self.slider_2pass.hide()
         
         for s in [self.slider_crf, self.slider_crf_percent, self.slider_2pass]:
-            s.setStyleSheet(slider_style)
+            s.setStyleSheet(STYLE_SLIDER_BLUE)
             s.valueChanged.connect(self.update_slider_label)
             s.valueChanged.connect(self.settings_changed.emit)
             
@@ -224,19 +203,14 @@ class VideoSettingsWidget(QWidget):
         
         # Max Size
         max_size_layout = QHBoxLayout()
-        self.chk_max_size = QCheckBox(AppContext.tr("chk_max_file_size"))
-        self.chk_max_size.setStyleSheet(cb_style + "QCheckBox:disabled { color: #555; }")
+        self.chk_max_size = StyledCheckBox(AppContext.tr("chk_max_file_size"))
         self.chk_max_size.setEnabled(False)
         self.chk_max_size.toggled.connect(self.toggle_max_size)
         max_size_layout.addWidget(self.chk_max_size)
         
-        self.inp_max_size = QSpinBox()
-        self.inp_max_size.setRange(1, 20000)
-        self.inp_max_size.setValue(10)
+        self.inp_max_size = StyledSpinBox(1, 20000, step=1, value=10, height=28)
         self.inp_max_size.setSuffix(" MB")
         self.inp_max_size.setEnabled(False)
-        self.inp_max_size.setFixedHeight(28)
-        self.inp_max_size.setStyleSheet(sb_style)
         self.inp_max_size.valueChanged.connect(self.settings_changed.emit)
         max_size_layout.addWidget(self.inp_max_size)
         qual_layout.addLayout(max_size_layout)
@@ -246,12 +220,11 @@ class VideoSettingsWidget(QWidget):
         scale_group_layout.setSpacing(5)
         
         scale_top_layout = QHBoxLayout()
-        self.chk_scale_video = QCheckBox(AppContext.tr("chk_scale_video"))
-        self.chk_scale_video.setStyleSheet(cb_style)
+        self.chk_scale_video = StyledCheckBox(AppContext.tr("chk_scale_video"))
         self.chk_scale_video.toggled.connect(self.toggle_scale_video)
         scale_top_layout.addWidget(self.chk_scale_video)
         
-        self.combo_scale = QComboBox()
+        self.combo_scale = StyledComboBox(height=28)
         self.combo_scale.addItems([
             AppContext.tr("scale_proportion"),
             AppContext.tr("scale_half"), 
@@ -260,20 +233,14 @@ class VideoSettingsWidget(QWidget):
             AppContext.tr("scale_custom")
         ])
         self.combo_scale.setFixedWidth(120)
-        self.combo_scale.setFixedHeight(28)
         self.combo_scale.setEnabled(False)
-        self.combo_scale.setStyleSheet(APP_DESIGN['nativelike_combo'])
         self.combo_scale.currentIndexChanged.connect(self.on_scale_combo_changed)
         self.combo_scale.view().setStyleSheet(combo_view_style)
         scale_top_layout.addWidget(self.combo_scale)
         
-        self.inp_scale_percent = QSpinBox()
-        self.inp_scale_percent.setRange(1, 100)
-        self.inp_scale_percent.setValue(100)
+        self.inp_scale_percent = StyledSpinBox(1, 100, step=1, value=100, height=28)
         self.inp_scale_percent.setSuffix("%")
         self.inp_scale_percent.setFixedWidth(80)
-        self.inp_scale_percent.setFixedHeight(28)
-        self.inp_scale_percent.setStyleSheet(sb_style)
         self.inp_scale_percent.hide() # Hidden by default
         self.inp_scale_percent.valueChanged.connect(self.settings_changed.emit)
         scale_top_layout.addWidget(self.inp_scale_percent)
@@ -314,12 +281,10 @@ class VideoSettingsWidget(QWidget):
         # Section 3: Other (Rename from Audio)
         self.grp_other = self.create_group_box(AppContext.tr("settings_other"))
         oth_layout = QVBoxLayout(self.grp_other)
-        self.chk_mute = QCheckBox(AppContext.tr("chk_mute_audio"))
-        self.chk_mute.setStyleSheet(cb_style)
+        self.chk_mute = StyledCheckBox(AppContext.tr("chk_mute_audio"))
         oth_layout.addWidget(self.chk_mute)
 
-        self.chk_copy_stream = QCheckBox(AppContext.tr("chk_copy_stream"))
-        self.chk_copy_stream.setStyleSheet(cb_style)
+        self.chk_copy_stream = StyledCheckBox(AppContext.tr("chk_copy_stream"))
         oth_layout.addWidget(self.chk_copy_stream)
         
         # Naming
@@ -349,8 +314,7 @@ class VideoSettingsWidget(QWidget):
         self.inp_name_template.setStyleSheet(APP_DESIGN['nativelike_input'])
         oth_layout.addWidget(self.inp_name_template)
         
-        self.chk_add_info = QCheckBox(AppContext.tr("chk_add_info"))
-        self.chk_add_info.setStyleSheet(cb_style)
+        self.chk_add_info = StyledCheckBox(AppContext.tr("chk_add_info"))
         self.chk_add_info.toggled.connect(self.settings_changed.emit)
         oth_layout.addWidget(self.chk_add_info)
         layout.addWidget(self.grp_other)

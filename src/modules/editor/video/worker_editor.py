@@ -487,24 +487,50 @@ class VideoEditorWorker(QThread):
         ret = (self.process.returncode == 0)
         if not ret:
             logging.error("FFmpeg error output:\n" + "\n".join(stderr_lines))
-            self.last_error_detail = self._parse_ffmpeg_error_detail(stderr_lines)
+            self.last_error_detail = self._parse_ffmpeg_error_detail(stderr_lines, self.process.returncode)
         return ret
 
-    def _parse_ffmpeg_error_detail(self, stderr_lines: list[str]) -> str:
-        """Выделяет понятную причину сбоя из вывода stderr FFmpeg."""
+    def _parse_ffmpeg_error_detail(self, stderr_lines: list[str], returncode: int | None = None) -> str:
+        """Выделяет понятную причину сбоя из вывода stderr или кода возврата FFmpeg."""
         for line in reversed(stderr_lines):
             if "permission denied" in line.lower():
                 if AppContext.is_ru():
                     return (
                         f"Нет прав на запись выходного файла (Permission denied).\n"
                         f"Детали: {line}\n"
-                        f"Проверьте права доступа к папке сохранения, не открыт ли файл в другой программе и не блокирует ли запись антивирус."
+                        f"Проверьте права доступа и уровень целостности папки приложения (icacls: при «Низком обязательном уровне»/Low Mandatory Level выполните сброс прав), "
+                        f"не открыт ли файл в другой программе и не блокирует ли запись антивирус."
                     )
                 return (
                     f"Permission denied while writing the output file.\n"
                     f"Details: {line}\n"
-                    f"Check write permissions for the target folder, make sure the file is not in use, and verify antivirus exclusions."
+                    f"Check write permissions and folder integrity level (icacls: reset permissions if Low Mandatory Level is set), "
+                    f"make sure the file is not in use, and verify antivirus exclusions."
                 )
+        if returncode in (-1073741502, 3221225794):
+            if AppContext.is_ru():
+                return (
+                    "FFmpeg не смог инициализировать системные библиотеки (код 0xC0000142 / STATUS_DLL_INIT_FAILED).\n"
+                    "Проверьте, не стоит ли на папке приложения метка «Низкий обязательный уровень» (Low Mandatory Level) "
+                    "и не блокирует ли запуск антивирус/песочница."
+                )
+            return (
+                "FFmpeg failed to initialize system libraries (code 0xC0000142 / STATUS_DLL_INIT_FAILED).\n"
+                "Check if the application folder has a Low Mandatory Level integrity label "
+                "or if an antivirus/sandbox is blocking execution."
+            )
+        if returncode in (-13, 4294967283):
+            if AppContext.is_ru():
+                return (
+                    "Нет прав на запись файла (код -13 / EACCES / Permission denied).\n"
+                    "Проверьте права доступа и уровень целостности папки приложения (icacls), "
+                    "не занят ли файл другой программой и не блокирует ли запись антивирус."
+                )
+            return (
+                "Permission denied while writing the file (code -13 / EACCES).\n"
+                "Check write permissions and folder integrity level (icacls), "
+                "make sure the file is not in use, and verify antivirus exclusions."
+            )
         return ""
 
     def _format_ffmpeg_error(self) -> str:

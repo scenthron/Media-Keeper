@@ -6,6 +6,7 @@ import json
 import re
 from PyQt6.QtCore import QThread, pyqtSignal
 from logic_paths import get_ffmpeg_exe, get_ffprobe_exe
+from app_context import AppContext
 
 class ProbeWorker(QThread):
     """
@@ -130,6 +131,7 @@ class ConversionWorker(QThread):
         self.queue = queue
         self.settings = settings
         self.is_running = True
+        self.last_error_detail: str = ""
     
     def calculate_bitrate_for_size(self, target_mb, item_info):
         """Calculate video bitrate to achieve target file size with 7% safety margin"""
@@ -216,6 +218,7 @@ class ConversionWorker(QThread):
                     counter += 1
                 print(f"[DEBUG] Destination exists. Using indexed name: {output_filename}")
             
+            self.last_error_detail = ""
             success = self.convert_file(ffmpeg_exe, input_path, output_path, item, use_copy_stream)
             
             if not self.is_running:
@@ -230,7 +233,7 @@ class ConversionWorker(QThread):
                 try: os.remove(output_path)
                 except: pass
 
-            msg = output_path if success else "Error"
+            msg = output_path if success else (self.last_error_detail or "Error")
             self.file_finished.emit(input_path, success, msg)
             
         self.all_finished.emit()
@@ -476,6 +479,7 @@ class ConversionWorker(QThread):
             )
             
             pct_range = end_pct - start_pct
+            stderr_lines: list[str] = []
             
             while self.is_running:
                 line = self.current_process.stderr.readline()
@@ -483,6 +487,9 @@ class ConversionWorker(QThread):
                     break
                 
                 if line:
+                    stderr_lines.append(line.strip())
+                    if len(stderr_lines) > 50:
+                        stderr_lines.pop(0)
                     match = re.search(r'time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)', line)
                     if match and duration > 0:
                         h, m, s = match.groups()
@@ -522,10 +529,12 @@ class ConversionWorker(QThread):
 
             success = self.current_process.returncode == 0
             if not success:
+                returncode = self.current_process.returncode
+                self.last_error_detail = self._parse_ffmpeg_error_detail(stderr_lines, returncode)
                 cmd_str = " ".join(f'"{x}"' if ' ' in x else x for x in cmd)
                 logging.error(
                     f"[VideoWorker] Ошибка кодирования видео для {os.path.basename(file_path)}. "
-                    f"FFmpeg завершился с кодом {self.current_process.returncode}. "
+                    f"FFmpeg завершился с кодом {returncode}. "
                     f"Настройки: {getattr(self, 'current_settings_summary', 'None')}. "
                     f"Команда: {cmd_str}"
                 )
@@ -545,3 +554,46 @@ class ConversionWorker(QThread):
                 self.current_process.kill()
             self.current_process = None
             return False
+
+    def _parse_ffmpeg_error_detail(self, stderr_lines: list[str], returncode: int | None = None) -> str:
+        """Выделяет понятную причину сбоя из вывода stderr или кода возврата FFmpeg."""
+        for line in reversed(stderr_lines):
+            if "permission denied" in line.lower():
+                if AppContext.is_ru():
+                    return (
+                        f"Нет прав на запись файла (Permission denied).\n"
+                        f"Детали: {line}\n"
+                        f"Проверьте права доступа и уровень целостности папки приложения (icacls: при «Низком обязательном уровне»/Low Mandatory Level выполните сброс прав), "
+                        f"не открыт ли файл в другой программе и не блокирует ли запись антивирус."
+                    )
+                return (
+                    f"Permission denied while writing the file.\n"
+                    f"Details: {line}\n"
+                    f"Check write permissions and folder integrity level (icacls: reset permissions if Low Mandatory Level is set), "
+                    f"make sure the file is not in use, and verify antivirus exclusions."
+                )
+        if returncode in (-1073741502, 3221225794):
+            if AppContext.is_ru():
+                return (
+                    "FFmpeg не смог инициализировать системные библиотеки (код 0xC0000142 / STATUS_DLL_INIT_FAILED).\n"
+                    "Проверьте, не стоит ли на папке приложения метка «Низкий обязательный уровень» (Low Mandatory Level) "
+                    "и не блокирует ли запуск антивирус/песочница."
+                )
+            return (
+                "FFmpeg failed to initialize system libraries (code 0xC0000142 / STATUS_DLL_INIT_FAILED).\n"
+                "Check if the application folder has a Low Mandatory Level integrity label "
+                "or if an antivirus/sandbox is blocking execution."
+            )
+        if returncode in (-13, 4294967283):
+            if AppContext.is_ru():
+                return (
+                    "Нет прав на запись файла (код -13 / EACCES / Permission denied).\n"
+                    "Проверьте права доступа и уровень целостности папки приложения (icacls), "
+                    "не занят ли файл другой программой и не блокирует ли запись антивирус."
+                )
+            return (
+                "Permission denied while writing the file (code -13 / EACCES).\n"
+                "Check write permissions and folder integrity level (icacls), "
+                "make sure the file is not in use, and verify antivirus exclusions."
+            )
+        return ""

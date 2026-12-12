@@ -552,13 +552,9 @@ class GlobalSettingsDialog(QDialog):
         scroll = QScrollArea(self.tab_general)
         scroll.setWidgetResizable(True)
         container = QWidget()
-        root_row = QHBoxLayout(container)
-        root_row.setContentsMargins(20, 20, 20, 20)
-        root_row.setSpacing(24)
-
-        layout = QVBoxLayout()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
-        root_row.addLayout(layout, stretch=3)
 
         # 1. Interface Language
         sec_lang = QVBoxLayout()
@@ -674,17 +670,19 @@ class GlobalSettingsDialog(QDialog):
         sec_logs.addLayout(row_logs)
         layout.addLayout(sec_logs)
 
-        layout.addStretch()
+        self._add_separator(layout)
 
-        # Right column: System Diagnostics card (Variant C)
-        self._init_diagnostics_panel(root_row)
+        # System Diagnostics card (full width below all settings)
+        self._init_diagnostics_panel(layout)
+
+        layout.addStretch()
 
         outer_l = QVBoxLayout(self.tab_general)
         outer_l.setContentsMargins(0, 0, 0, 0)
         scroll.setWidget(container)
         outer_l.addWidget(scroll)
 
-    def _init_diagnostics_panel(self, parent_row):
+    def _init_diagnostics_panel(self, parent_layout):
         is_ru = AppContext.is_ru()
         card = QFrame()
         card.setStyleSheet(
@@ -766,8 +764,6 @@ class GlobalSettingsDialog(QDialog):
             card_l.addLayout(row_box)
             self._diag_rows[key] = (dot, lbl_title, lbl_val, lbl_hint)
 
-        card_l.addStretch()
-
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
         self.btn_run_diag = QPushButton("Проверить систему" if is_ru else "Run Check")
@@ -782,10 +778,7 @@ class GlobalSettingsDialog(QDialog):
         btn_row.addStretch()
         card_l.addLayout(btn_row)
 
-        wrap = QVBoxLayout()
-        wrap.addWidget(card)
-        wrap.addStretch()
-        parent_row.addLayout(wrap, stretch=2)
+        parent_layout.addWidget(card)
 
     def _start_diagnostics(self):
         if self._diag_worker and self._diag_worker.isRunning():

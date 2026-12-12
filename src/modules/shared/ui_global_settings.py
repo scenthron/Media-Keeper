@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget,
     QWidget, QLabel, QPushButton, QComboBox, QLineEdit,
     QTableWidget, QTableWidgetItem, QHeaderView,
-    QProgressBar, QFrame, QScrollArea, QSizePolicy
+    QProgressBar, QFrame, QScrollArea, QSizePolicy, QApplication
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QUrl, QSize
 from PyQt6.QtGui import QDesktopServices, QIcon, QFont, QKeySequence
@@ -42,6 +42,7 @@ from modules.sorter.ui_dialog_settings import HotkeyCaptureButton
 from modules.sorter.logic_hotkeys import HotkeyRegistry, _SORTER_ACTIONS
 from modules.editor.ffmpeg_downloader import check_ffmpeg_available, FFmpegDownloaderWorker
 from modules.cleaner.logic_ai import AiEngine
+from modules.shared.system_diagnostics import SystemDiagnosticsWorker, format_diagnostics_report
 
 
 # Cache Definition items
@@ -343,6 +344,10 @@ class GlobalSettingsDialog(QDialog):
         # Initialize hotkey registry
         self._init_registry()
 
+        self._diag_worker = None
+        self._diag_results = []
+        self._diag_rows = {}
+
         self._setup_ui()
         self._load_general_settings()
         self._load_sorter_settings()
@@ -547,9 +552,13 @@ class GlobalSettingsDialog(QDialog):
         scroll = QScrollArea(self.tab_general)
         scroll.setWidgetResizable(True)
         container = QWidget()
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(20, 20, 20, 20)
+        root_row = QHBoxLayout(container)
+        root_row.setContentsMargins(20, 20, 20, 20)
+        root_row.setSpacing(24)
+
+        layout = QVBoxLayout()
         layout.setSpacing(16)
+        root_row.addLayout(layout, stretch=3)
 
         # 1. Interface Language
         sec_lang = QVBoxLayout()
@@ -667,10 +676,189 @@ class GlobalSettingsDialog(QDialog):
 
         layout.addStretch()
 
+        # Right column: System Diagnostics card (Variant C)
+        self._init_diagnostics_panel(root_row)
+
         outer_l = QVBoxLayout(self.tab_general)
         outer_l.setContentsMargins(0, 0, 0, 0)
         scroll.setWidget(container)
         outer_l.addWidget(scroll)
+
+    def _init_diagnostics_panel(self, parent_row):
+        is_ru = AppContext.is_ru()
+        card = QFrame()
+        card.setStyleSheet(
+            f"QFrame {{ background-color: {BG_CONTAINER}; border: 1px solid {BORDER_DEFAULT}; border-radius: 6px; }}"
+        )
+        card_l = QVBoxLayout(card)
+        card_l.setContentsMargins(16, 14, 16, 14)
+        card_l.setSpacing(10)
+
+        self.lbl_diag_header = QLabel("Диагностика системы" if is_ru else "System Diagnostics")
+        self.lbl_diag_header.setStyleSheet(
+            f"font-size: 13px; font-weight: bold; color: {COLOR_PRIMARY}; border: none; background: transparent;"
+        )
+        card_l.addWidget(self.lbl_diag_header)
+
+        self.lbl_diag_subtitle = QLabel(
+            "Нажмите «Проверить систему», чтобы проверить права, FFmpeg, %TEMP% и место."
+            if is_ru
+            else "Click 'Run Check' to inspect permissions, FFmpeg, %TEMP%, and disk space."
+        )
+        self.lbl_diag_subtitle.setWordWrap(True)
+        self.lbl_diag_subtitle.setStyleSheet(
+            f"font-size: 11px; color: {TEXT_MUTED}; border: none; background: transparent;"
+        )
+        card_l.addWidget(self.lbl_diag_subtitle)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setFixedHeight(1)
+        sep.setStyleSheet("background-color: #555555; border: none;")
+        card_l.addWidget(sep)
+
+        defs = [
+            ("directml", "DirectML GPU"),
+            ("ai_models", "Модели нейросетей" if is_ru else "AI Models"),
+            ("ffmpeg", "FFmpeg / ffprobe"),
+            ("app_acl", "Права папки (icacls)" if is_ru else "Folder ACL (icacls)"),
+            ("temp_dir", "Временная папка (%TEMP%)" if is_ru else "Temp folder (%TEMP%)"),
+            ("disk_space", "Свободное место" if is_ru else "Free Disk Space"),
+        ]
+        self._diag_rows = {}
+        for key, title in defs:
+            row_box = QVBoxLayout()
+            row_box.setSpacing(2)
+
+            top = QHBoxLayout()
+            top.setSpacing(8)
+
+            dot = QLabel()
+            dot.setFixedSize(10, 10)
+            dot.setStyleSheet("background-color: #666666; border-radius: 5px; border: none;")
+            top.addWidget(dot)
+
+            lbl_title = QLabel(title)
+            lbl_title.setStyleSheet(
+                f"font-size: 12px; font-weight: bold; color: {TEXT_PRIMARY}; border: none; background: transparent;"
+            )
+            top.addWidget(lbl_title)
+            top.addStretch()
+
+            lbl_val = QLabel("—" if is_ru else "—")
+            lbl_val.setStyleSheet(
+                f"font-size: 11px; color: {TEXT_MUTED}; border: none; background: transparent;"
+            )
+            lbl_val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            top.addWidget(lbl_val)
+            row_box.addLayout(top)
+
+            lbl_hint = QLabel("")
+            lbl_hint.setWordWrap(True)
+            lbl_hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            lbl_hint.setStyleSheet(
+                f"font-size: 11px; color: {COLOR_WARNING}; background-color: {BG_DARK}; "
+                "border: 1px solid #444444; border-radius: 4px; padding: 6px; margin-left: 18px;"
+            )
+            lbl_hint.hide()
+            row_box.addWidget(lbl_hint)
+
+            card_l.addLayout(row_box)
+            self._diag_rows[key] = (dot, lbl_title, lbl_val, lbl_hint)
+
+        card_l.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.btn_run_diag = QPushButton("Проверить систему" if is_ru else "Run Check")
+        self.btn_run_diag.setObjectName("BtnPrimary")
+        self.btn_run_diag.clicked.connect(self._start_diagnostics)
+        btn_row.addWidget(self.btn_run_diag)
+
+        self.btn_copy_diag = QPushButton("Скопировать отчёт" if is_ru else "Copy Report")
+        self.btn_copy_diag.setEnabled(False)
+        self.btn_copy_diag.clicked.connect(self._copy_diagnostics_report)
+        btn_row.addWidget(self.btn_copy_diag)
+        btn_row.addStretch()
+        card_l.addLayout(btn_row)
+
+        wrap = QVBoxLayout()
+        wrap.addWidget(card)
+        wrap.addStretch()
+        parent_row.addLayout(wrap, stretch=2)
+
+    def _start_diagnostics(self):
+        if self._diag_worker and self._diag_worker.isRunning():
+            return
+        is_ru = AppContext.is_ru()
+        self.btn_run_diag.setEnabled(False)
+        self.btn_run_diag.setText("Проверка..." if is_ru else "Checking...")
+        self.lbl_diag_subtitle.setText(
+            "Выполняется фоновая проверка окружения..." if is_ru else "Running background diagnostics..."
+        )
+        self._diag_worker = SystemDiagnosticsWorker()
+        self._diag_worker.finished_diagnostics.connect(self._on_diagnostics_finished)
+        self._diag_worker.start()
+
+    def _on_diagnostics_finished(self, results):
+        is_ru = AppContext.is_ru()
+        self._diag_results = results
+        color_map = {"ok": COLOR_SUCCESS, "warn": COLOR_WARNING, "error": COLOR_DANGER}
+        err_count = 0
+        warn_count = 0
+        for item in results:
+            if item.status == "error":
+                err_count += 1
+            elif item.status == "warn":
+                warn_count += 1
+            row = self._diag_rows.get(item.key)
+            if not row:
+                continue
+            dot, lbl_title, lbl_val, lbl_hint = row
+            c = color_map.get(item.status, "#666666")
+            dot.setStyleSheet(f"background-color: {c}; border-radius: 5px; border: none;")
+            lbl_title.setText(item.title)
+            lbl_val.setText(item.summary)
+            lbl_val.setStyleSheet(f"font-size: 11px; color: {c}; border: none; background: transparent;")
+            if item.hint and item.status in ("warn", "error"):
+                border_c = COLOR_DANGER if item.status == "error" else COLOR_WARNING
+                lbl_hint.setStyleSheet(
+                    f"font-size: 11px; color: {TEXT_PRIMARY}; background-color: {BG_DARK}; "
+                    f"border: 1px solid {border_c}; border-radius: 4px; padding: 6px; margin-left: 18px;"
+                )
+                lbl_hint.setText(item.hint)
+                lbl_hint.show()
+            else:
+                lbl_hint.hide()
+
+        if err_count:
+            self.lbl_diag_subtitle.setText(
+                f"Найдены ошибки: {err_count}, предупреждений: {warn_count}."
+                if is_ru
+                else f"Errors found: {err_count}, warnings: {warn_count}."
+            )
+        elif warn_count:
+            self.lbl_diag_subtitle.setText(
+                f"Критических ошибок нет, предупреждений: {warn_count}."
+                if is_ru
+                else f"No critical errors, warnings: {warn_count}."
+            )
+        else:
+            self.lbl_diag_subtitle.setText(
+                "Все проверки пройдены успешно." if is_ru else "All checks passed successfully."
+            )
+
+        self.btn_run_diag.setEnabled(True)
+        self.btn_run_diag.setText("Проверить систему" if is_ru else "Run Check")
+        self.btn_copy_diag.setEnabled(bool(results))
+
+    def _copy_diagnostics_report(self):
+        if not self._diag_results:
+            return
+        text = format_diagnostics_report(self._diag_results)
+        QApplication.clipboard().setText(text)
+        msg = "Отчёт диагностики скопирован в буфер обмена." if AppContext.is_ru() else "Diagnostics report copied to clipboard."
+        self.lbl_status.setText(msg)
 
     def _add_separator(self, layout):
         line = QFrame()
@@ -1383,7 +1571,9 @@ class GlobalSettingsDialog(QDialog):
         self.table_cache.setHorizontalHeaderLabels(headers)
 
     def closeEvent(self, event):
-        """Cleanly terminate worker thread if running before closing."""
+        """Cleanly terminate worker threads if running before closing."""
         if self.cache_worker and self.cache_worker.isRunning():
             self.cache_worker.wait(1500)
+        if self._diag_worker and self._diag_worker.isRunning():
+            self._diag_worker.wait(2000)
         super().closeEvent(event)

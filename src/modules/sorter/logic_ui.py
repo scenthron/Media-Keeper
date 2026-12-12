@@ -528,7 +528,7 @@ class UiSetupMixin:
         self._journal_dialog.activateWindow()
 
     def _rebuild_sort_combo(self):
-        if not hasattr(self, 'cb_sort') or not self.cb_sort:
+        if not hasattr(self, 'cb_sort') or self.cb_sort is None:
             return
         current_sort = self.cb_sort.currentData() or self.config.get("sort_type", "name_asc")
         is_ru = AppContext.is_ru()

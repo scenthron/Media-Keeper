@@ -255,7 +255,7 @@ class FileOpsMixin:
             self.config["filter_min_size"] = 0.0
             self.config["filter_max_size"] = 0.0
             try:
-                from logic_config import ConfigManager
+                from .logic_config import ConfigManager
                 ConfigManager.save(self.config)
             except ImportError:
                 pass

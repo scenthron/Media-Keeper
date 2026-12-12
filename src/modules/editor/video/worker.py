@@ -6,7 +6,7 @@ import json
 import re
 from PyQt6.QtCore import QThread, pyqtSignal
 from logic_paths import get_ffmpeg_exe, get_ffprobe_exe
-from app_context import AppContext
+from config import AppContext
 
 class ProbeWorker(QThread):
     """

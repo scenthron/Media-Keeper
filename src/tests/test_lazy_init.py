@@ -10,6 +10,7 @@ from PyQt6.QtCore import QCoreApplication, QThreadPool
 app = QApplication.instance()
 if not app:
     app = QApplication(sys.argv)
+app.setStyle("Fusion")
 
 from main import MediaKeeperShell
 from modules.sorter.ui_main import SorterModule

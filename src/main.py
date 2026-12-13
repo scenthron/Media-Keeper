@@ -199,6 +199,7 @@ QFileDialog.getSaveFileName = _make_safe_dialog_method(QFileDialog.getSaveFileNa
 from config import AppContext, APP_VERSION, APP_DESIGN
 from ui_menu import NavigationDrawer
 from modules.sorter.ui_main import SorterModule
+from modules.shared.ui_home import HomeView, HOME_TAB_INDEX, resolve_initial_tab, save_last_tab
 from ui_dialogs_generic import InfoDialog
 
 class MediaKeeperShell(QMainWindow):
@@ -229,6 +230,10 @@ class MediaKeeperShell(QMainWindow):
         
         logging.debug("Создание вкладки Сортировщика (остальные модули загружаются лениво).")
         self.sorter_tab = SorterModule()
+        self.home_tab = HomeView()
+        self.home_tab.module_requested.connect(self.switch_tab)
+        self.home_tab.language_toggled.connect(self._toggle_language)
+        self.home_tab.exit_requested.connect(self.close)
         self._editor_tab = None
         self._cleaner_tab = None
         self._analyzer_tab = None
@@ -237,7 +242,8 @@ class MediaKeeperShell(QMainWindow):
         self.stack.addWidget(QWidget())          # 1: Editor placeholder
         self.stack.addWidget(QWidget())          # 2: Cleaner placeholder
         self.stack.addWidget(QWidget())          # 3: Analyzer placeholder
-        logging.info("Вкладка Сортировщика и заглушки модулей добавлены в QStackedWidget.")
+        self.stack.addWidget(self.home_tab)     # 4: Home (embedded launcher)
+        logging.info("Вкладки Главная, Сортировщик и заглушки модулей добавлены в QStackedWidget.")
         
         self.drawer = NavigationDrawer(self.central_widget)
         self.drawer.hide()
@@ -270,7 +276,18 @@ class MediaKeeperShell(QMainWindow):
         self.update_ui_text()
         logging.debug("Базовая тема оформления применена.")
 
+        initial_tab = resolve_initial_tab()
+        if initial_tab == 1:
+            self._ensure_editor_loaded()
+        elif initial_tab == 2:
+            self._ensure_cleaner_loaded()
+        elif initial_tab == 3:
+            self._ensure_analyzer_loaded()
+        self.stack.setCurrentIndex(initial_tab)
+        self.drawer.set_active_tab(initial_tab)
+
         from PyQt6.QtCore import QTimer
+        QTimer.singleShot(300, self._check_ffmpeg_on_startup)
         QTimer.singleShot(1500, self._preload_background_tabs)
 
     @property
@@ -454,6 +471,7 @@ class MediaKeeperShell(QMainWindow):
 
         self.stack.setCurrentIndex(index)
         self.drawer.set_active_tab(index)
+        save_last_tab(index)
         
         if index == 0:
             if hasattr(self.sorter_tab, "on_tab_enter"):
@@ -513,10 +531,47 @@ class MediaKeeperShell(QMainWindow):
         dlg.exec()
         self.close_drawer()
 
+    def _toggle_language(self):
+        from languages.manager import LanguageManager
+        import configparser
+        from logic_paths import get_app_data_dir
+
+        new_lang = "RU" if AppContext.LANG == "EN" else "EN"
+        AppContext.LANG = new_lang
+
+        settings_path = os.path.join(get_app_data_dir(), "settings.ini")
+        cp = configparser.ConfigParser()
+        if os.path.exists(settings_path):
+            cp.read(settings_path, encoding="utf-8")
+        if not cp.has_section("General"):
+            cp.add_section("General")
+        cp.set("General", "Language", new_lang)
+        try:
+            with open(settings_path, "w", encoding="utf-8") as f:
+                cp.write(f)
+        except Exception as e:
+            logging.error(f"Failed to save language setting: {e}")
+
+        LanguageManager.load_language(new_lang)
+        self.update_ui_text()
+
+    def _check_ffmpeg_on_startup(self):
+        if getattr(AppContext, "ffmpeg_warning_dismissed", False):
+            return
+        from modules.editor.ffmpeg_downloader import check_ffmpeg_available
+        is_available, _ = check_ffmpeg_available()
+        if not is_available:
+            from modules.editor.ui_ffmpeg_notice import FFmpegDownloadConfirmDialog
+            dlg = FFmpegDownloadConfirmDialog(self)
+            if dlg.exec() != 1:
+                AppContext.ffmpeg_warning_dismissed = True
+
     def update_ui_text(self):
         logging.info("Обновление текстов интерфейса для текущего языка.")
         self.setWindowTitle(f"{AppContext.tr('app_title')} {APP_VERSION}")
         self.drawer.update_ui_text()
+        if hasattr(self, "home_tab") and hasattr(self.home_tab, "update_ui_text"):
+            self.home_tab.update_ui_text()
         if hasattr(self.sorter_tab, "update_ui_text"): self.sorter_tab.update_ui_text()
         if self._editor_tab is not None and hasattr(self._editor_tab, "update_ui_text"):
             self._editor_tab.update_ui_text()
@@ -753,8 +808,7 @@ if __name__ == "__main__":
         logging.warning("Глобальная иконка не найдена в assets и launcher, используется системная.")
         app.setWindowIcon(app.style().standardIcon(QStyle.StandardPixmap.SP_DesktopIcon))
         
-    from launcher_window import LauncherWindow
-    window = LauncherWindow()
+    window = MediaKeeperShell()
     window.show()
     logging.info("Главное окно отображено. Запуск цикла событий приложения.")
     ret = app.exec()

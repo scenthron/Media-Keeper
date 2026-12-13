@@ -288,7 +288,7 @@ python build.py
 * 📧 E-mail: media.keeper.fb@gmail.com
 
 ### ☕ Поддержать автора финансово:
-* **DonationAlerts:** https://dalink.to/centhron_s
+* **DonationAlerts:** https://dalink.to/centhrons
 * **Boosty:** https://boosty.to/centhron
 
 ---

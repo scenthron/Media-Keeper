@@ -288,7 +288,7 @@ You may freely study the source code, modify it and use the program for personal
 * 📧 E-mail: media.keeper.fb@gmail.com
 
 ### ☕ Support the author financially:
-* **DonationAlerts:** https://dalink.to/centhron_s
+* **DonationAlerts:** https://dalink.to/centhrons
 * **Boosty:** https://boosty.to/centhron
 
 ---

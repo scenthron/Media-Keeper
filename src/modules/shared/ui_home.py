@@ -208,7 +208,8 @@ class HomeView(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(f"HomeView {{ background-color: {BG_MAIN}; }}")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("HomeView { background-color: #0F0D18; }")
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)

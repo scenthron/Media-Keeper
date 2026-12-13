@@ -1,7 +1,6 @@
 # Media Keeper 📂✨
 
 [![Downloads](https://img.shields.io/github/downloads/scenthron/Media-Keeper/total?style=for-the-badge&color=3b82f6)](https://github.com/scenthron/Media-Keeper/releases)
-[![Release](https://img.shields.io/github/v/release/scenthron/Media-Keeper?style=for-the-badge&color=22c55e)](https://github.com/scenthron/Media-Keeper/releases/latest)
 [![License](https://img.shields.io/github/license/scenthron/Media-Keeper?style=for-the-badge&color=64748b)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=for-the-badge&logo=windows)](https://github.com/scenthron/Media-Keeper)
 [![Python](https://img.shields.io/badge/Python-3.11-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)

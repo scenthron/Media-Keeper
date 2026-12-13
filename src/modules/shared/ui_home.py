@@ -270,7 +270,9 @@ class HomeView(QWidget):
         startup_row.addStretch()
 
         self.lbl_startup = QLabel(AppContext.tr("startup_mode_label"))
-        self.lbl_startup.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 13px;")
+        self.lbl_startup.setStyleSheet(
+            f"color: {TEXT_SECONDARY}; font-size: 13px; background: transparent; border: none;"
+        )
         startup_row.addWidget(self.lbl_startup)
 
         self.cb_startup = StyledComboBox()

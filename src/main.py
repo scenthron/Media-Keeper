@@ -593,6 +593,10 @@ class MediaKeeperShell(QMainWindow):
 
     def closeEvent(self, event):
         logging.info("Завершение работы приложения.")
+        if hasattr(self, "home_tab") and getattr(self.home_tab, "_update_worker", None):
+            w = self.home_tab._update_worker
+            if w.isRunning():
+                w.wait(1500)
         if self._cleaner_tab is not None and hasattr(self._cleaner_tab, 'closeEvent'):
             try:
                 self._cleaner_tab.closeEvent(event)

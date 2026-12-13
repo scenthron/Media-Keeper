@@ -3,14 +3,15 @@
 import os
 import configparser
 import logging
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
-from PyQt6.QtGui import QPainter, QColor, QPixmap
-from PyQt6.QtCore import Qt, QRect, pyqtSignal
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QPushButton
+from PyQt6.QtGui import QPainter, QColor, QPixmap, QDesktopServices
+from PyQt6.QtCore import Qt, QRect, QUrl, pyqtSignal
 
-from config import AppContext
+from config import AppContext, APP_VERSION
 from logic_paths import get_app_data_dir
 from modules.shared.ui_components import StyledComboBox
-from modules.shared.ui_theme import BG_MAIN, TEXT_PRIMARY, TEXT_SECONDARY
+from modules.shared.ui_theme import BG_MAIN, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, COLOR_SUCCESS, COLOR_SUCCESS_HOVER
+from modules.shared.update_checker import UpdateCheckWorker, RELEASES_PAGE_URL
 
 HOME_TAB_INDEX = 4
 _VALID_STARTUP_MODES = ("home", "0", "1", "2", "3", "last")
@@ -229,6 +230,25 @@ class HomeView(QWidget):
         )
         tb_layout.addWidget(self.lbl_title)
         tb_layout.addStretch()
+
+        self._update_worker = None
+        self._update_url = ""
+        self._update_state = "idle"  # idle | checking | update | up_to_date | error
+        self._latest_version = ""
+
+        self.lbl_version = QLabel(f"v{APP_VERSION.lstrip('vV')}")
+        self.lbl_version.setStyleSheet(
+            f"color: {TEXT_MUTED}; font-size: 12px; border: none; background: transparent;"
+        )
+        tb_layout.addWidget(self.lbl_version)
+
+        self.btn_update = QPushButton()
+        self.btn_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_update.setFixedHeight(26)
+        self.btn_update.clicked.connect(self._on_update_button_clicked)
+        tb_layout.addWidget(self.btn_update)
+        self._refresh_update_button()
+
         root.addWidget(toolbar)
 
         # Centered fixed-size launcher canvas + startup mode selector underneath
@@ -298,8 +318,67 @@ class HomeView(QWidget):
         elif zone in self._ZONE_TO_TAB:
             self.module_requested.emit(self._ZONE_TO_TAB[zone])
 
+    def _refresh_update_button(self):
+        is_ru = AppContext.is_ru()
+        base_style = (
+            "QPushButton { background-color: #444444; color: #eeeeee; border: 1px solid #555555; "
+            "border-radius: 4px; padding: 0px 10px; font-size: 12px; font-weight: bold; }"
+            "QPushButton:hover { background-color: #555555; border-color: #777777; }"
+            "QPushButton:disabled { color: #888888; }"
+        )
+        if self._update_state == "checking":
+            self.btn_update.setText("Проверка..." if is_ru else "Checking...")
+            self.btn_update.setEnabled(False)
+            self.btn_update.setStyleSheet(base_style)
+        elif self._update_state == "update":
+            ver = self._latest_version
+            self.btn_update.setText(f"Скачать {ver}" if is_ru else f"Download {ver}")
+            self.btn_update.setEnabled(True)
+            self.btn_update.setStyleSheet(
+                f"QPushButton {{ background-color: {COLOR_SUCCESS}; color: #ffffff; border: none; "
+                f"border-radius: 4px; padding: 0px 10px; font-size: 12px; font-weight: bold; }}"
+                f"QPushButton:hover {{ background-color: {COLOR_SUCCESS_HOVER}; }}"
+            )
+        elif self._update_state == "up_to_date":
+            self.btn_update.setText("Актуальная версия" if is_ru else "Up to date")
+            self.btn_update.setEnabled(True)
+            self.btn_update.setStyleSheet(base_style)
+        elif self._update_state == "error":
+            self.btn_update.setText("Ошибка проверки" if is_ru else "Check failed")
+            self.btn_update.setEnabled(True)
+            self.btn_update.setStyleSheet(base_style)
+        else:
+            self.btn_update.setText("Проверить обновления" if is_ru else "Check for updates")
+            self.btn_update.setEnabled(True)
+            self.btn_update.setStyleSheet(base_style)
+
+    def _on_update_button_clicked(self):
+        if self._update_state == "update" and self._update_url:
+            QDesktopServices.openUrl(QUrl(self._update_url or RELEASES_PAGE_URL))
+            return
+        if self._update_worker and self._update_worker.isRunning():
+            return
+        self._update_state = "checking"
+        self.btn_update.setToolTip("")
+        self._refresh_update_button()
+        self._update_worker = UpdateCheckWorker(APP_VERSION, parent=self)
+        self._update_worker.check_finished.connect(self._on_update_check_finished)
+        self._update_worker.start()
+
+    def _on_update_check_finished(self, result: dict):
+        status = result.get("status", "error")
+        self._latest_version = result.get("latest_version", "")
+        self._update_url = result.get("url", RELEASES_PAGE_URL)
+        self._update_state = status if status in ("update", "up_to_date", "error") else "error"
+        if self._update_state == "error":
+            self.btn_update.setToolTip(result.get("error", ""))
+        else:
+            self.btn_update.setToolTip("")
+        self._refresh_update_button()
+
     def update_ui_text(self):
         self.lbl_title.setText(AppContext.tr("tab_home"))
         self.lbl_startup.setText(AppContext.tr("startup_mode_label"))
         self.canvas.load_background()
         self._populate_startup_combo()
+        self._refresh_update_button()

@@ -20,4 +20,4 @@ labels: bug
 ```
 
 ## Версия Media Keeper / App version
-- Version: (например, `v1.5.0`)
+- Version: (например, `v1.5.1`)

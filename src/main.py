@@ -719,6 +719,14 @@ if __name__ == "__main__":
     # Global Stylesheet for the whole application
     app.setStyleSheet(f"""
         QWidget {{ background-color: {APP_DESIGN['bg_color_main']}; color: {APP_DESIGN['text_color']}; font-size: 14px; font-family: 'Segoe UI', Arial, sans-serif; }}
+        QComboBox QAbstractItemView {{
+            background-color: #333333;
+            color: #eeeeee;
+            border: 1px solid #555555;
+            padding: 0px;
+            margin: 0px;
+            outline: 0px;
+        }}
         QToolTip {{ 
             color: #ffffff; 
             background-color: #1e1e1e; 

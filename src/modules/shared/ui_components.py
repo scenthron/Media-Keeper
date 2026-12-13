@@ -143,6 +143,25 @@ class StyledComboBox(QComboBox):
                 replacements={"{{DOWN_ARROW}}": get_icon_path("chevron-down.svg")},
             )
         )
+        self._style_popup_container()
+
+    def _style_popup_container(self):
+        from PyQt6.QtWidgets import QFrame
+        view = self.view()
+        if view is None:
+            return
+        view.setFrameShape(QFrame.Shape.NoFrame)
+        view.setAutoFillBackground(True)
+        container = view.parentWidget()
+        if container is not None and container is not self:
+            container.setObjectName("ComboPopupContainer")
+            container.setStyleSheet(
+                "#ComboPopupContainer { background-color: #333333; border: 1px solid #555555; padding: 0px; margin: 0px; }"
+            )
+
+    def showPopup(self):
+        self._style_popup_container()
+        super().showPopup()
 
 
 # ---------------------------------------------------------------------------

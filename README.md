@@ -1,6 +1,8 @@
 # Media Keeper 📂✨
 
+[![Release](https://img.shields.io/github/v/release/scenthron/Media-Keeper?style=for-the-badge&color=22c55e)](https://github.com/scenthron/Media-Keeper/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/scenthron/Media-Keeper/total?style=for-the-badge&color=3b82f6)](https://github.com/scenthron/Media-Keeper/releases)
+[![License](https://img.shields.io/github/license/scenthron/Media-Keeper?style=for-the-badge&color=64748b)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=for-the-badge&logo=windows)](https://github.com/scenthron/Media-Keeper)
 [![Python](https://img.shields.io/badge/Python-3.11-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![GUI](https://img.shields.io/badge/GUI-PyQt6%20(Qt6)-41cd52?style=for-the-badge&logo=qt)](https://www.qt.io/)
@@ -9,6 +11,8 @@
 *[🇷🇺 Русский](README_ru.md) | 🇬🇧 English*
 
 **An offline all-in-one tool for sorting media, analyzing disk space, safely finding duplicates and processing files with local AI.**
+
+> **📥 Download & Run:** open [Releases](https://github.com/scenthron/Media-Keeper/releases/latest) → download `Media_Keeper_*.zip` → unzip and run `Media_Keeper.exe` (no installation required).
 
 **Media Keeper** is a single control center for your local media archive (photos, videos, audio, documents). It covers the full range of routine tasks: from tidying up terabytes of scattered folders and finding hidden duplicates to local face recognition with neural networks, frame-accurate video editing and gentle repair of damaged files. All of it is packed into a stylish, responsive interface with no cluttered menus and no hidden subscriptions.
 
@@ -34,12 +38,15 @@
 
 ---
 
-## 🖥️ Main Screen (Launcher) and Unified Settings
+## 🖥️ Home Screen & Unified Settings
 ![Main application screen](images/launcher_main.jpg)
 
+* **🏠 Integrated "Home" tab:**
+  * Opens directly inside the main window (no extra launcher popup), with quick-access cards, a **startup module selector** right underneath (Home, any tool, or Last opened module), and a **Check for updates** button in the top-right corner (opens the GitHub Releases page when a new version is available).
 * **⚙️ Centralized "Global Settings and Cache Manager" window:**
   * **Cache management:** a clear overview of database sizes on disk. If the cache has grown, it can be cleared in one click right from the table.
   * **AI and video codec control:** GPU status (hardware DirectML or CPU), a check for neural networks and FFmpeg, with the ability to quickly download them when needed.
+  * **System Diagnostics:** one-click background check for DirectML GPU, AI models, FFmpeg/ffprobe (including NVENC/AMF/QSV), Windows folder permissions (`icacls` / Low Mandatory Level), `%TEMP%`, and free disk space, with a **Copy Report** button.
   * **Hotkeys:** a separate convenient tab for configuring shortcuts to your habits.
 
 ---
@@ -48,7 +55,7 @@
 
 ```
 Media Keeper
- ├── 🚀 Launcher                     — Start window with quick-access buttons and language switch
+ ├── 🏠 Home                         — Integrated start tab with quick-access cards, startup selector & update check
  ├── 📂 Sorter                       — Grid, Canvas, Hover Preview, Move Journal, Affixes, Auto-rules
  ├── 📊 Disk Analyzer                — Squarified TreeMap, Sunburst, Export selection to Sorter
  ├── 🔍 Cleaner & AI                 — Exact duplicates, N-1 Protection, Face/Text search, Fragment search

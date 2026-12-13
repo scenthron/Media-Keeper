@@ -1545,6 +1545,18 @@ class GlobalSettingsDialog(QDialog):
         self.btn_open_logs.setText(AppContext.tr("glob_logs_open"))
         self.btn_clear_logs.setText(AppContext.tr("glob_logs_clear"))
 
+        if hasattr(self, "lbl_diag_header"):
+            is_ru = AppContext.is_ru()
+            self.lbl_diag_header.setText("Диагностика системы" if is_ru else "System Diagnostics")
+            if not self._diag_results:
+                self.lbl_diag_subtitle.setText(
+                    "Нажмите «Проверить систему», чтобы проверить права, FFmpeg, %TEMP% и место."
+                    if is_ru
+                    else "Click 'Run Check' to inspect permissions, FFmpeg, %TEMP%, and disk space."
+                )
+            self.btn_run_diag.setText("Проверить систему" if is_ru else "Run Check")
+            self.btn_copy_diag.setText("Скопировать отчёт" if is_ru else "Copy Report")
+
         self.btn_reset_hotkeys.setText(AppContext.tr("glob_hotkeys_reset"))
         self.table_hotkeys.setHorizontalHeaderLabels([
             AppContext.tr("glob_hotkeys_col_action"),

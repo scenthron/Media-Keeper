@@ -692,17 +692,13 @@ class GlobalSettingsDialog(QDialog):
         card_l.setContentsMargins(16, 14, 16, 14)
         card_l.setSpacing(10)
 
-        self.lbl_diag_header = QLabel("Диагностика системы" if is_ru else "System Diagnostics")
+        self.lbl_diag_header = QLabel(AppContext.tr("diag_title"))
         self.lbl_diag_header.setStyleSheet(
             f"font-size: 13px; font-weight: bold; color: {COLOR_PRIMARY}; border: none; background: transparent;"
         )
         card_l.addWidget(self.lbl_diag_header)
 
-        self.lbl_diag_subtitle = QLabel(
-            "Нажмите «Проверить систему», чтобы проверить права, FFmpeg, %TEMP% и место."
-            if is_ru
-            else "Click 'Run Check' to inspect permissions, FFmpeg, %TEMP%, and disk space."
-        )
+        self.lbl_diag_subtitle = QLabel(AppContext.tr("diag_subtitle_idle"))
         self.lbl_diag_subtitle.setWordWrap(True)
         self.lbl_diag_subtitle.setStyleSheet(
             f"font-size: 11px; color: {TEXT_MUTED}; border: none; background: transparent;"
@@ -717,11 +713,11 @@ class GlobalSettingsDialog(QDialog):
 
         defs = [
             ("directml", "DirectML GPU"),
-            ("ai_models", "Модели нейросетей" if is_ru else "AI Models"),
+            ("ai_models", AppContext.tr("diag_models_title")),
             ("ffmpeg", "FFmpeg / ffprobe"),
-            ("app_acl", "Права папки (icacls)" if is_ru else "Folder ACL (icacls)"),
-            ("temp_dir", "Временная папка (%TEMP%)" if is_ru else "Temp folder (%TEMP%)"),
-            ("disk_space", "Свободное место" if is_ru else "Free Disk Space"),
+            ("app_acl", AppContext.tr("diag_acl_title")),
+            ("temp_dir", AppContext.tr("diag_temp_title")),
+            ("disk_space", AppContext.tr("diag_disk_title")),
         ]
         self._diag_rows = {}
         for key, title in defs:
@@ -766,12 +762,12 @@ class GlobalSettingsDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self.btn_run_diag = QPushButton("Проверить систему" if is_ru else "Run Check")
+        self.btn_run_diag = QPushButton(AppContext.tr("diag_btn_run"))
         self.btn_run_diag.setObjectName("BtnPrimary")
         self.btn_run_diag.clicked.connect(self._start_diagnostics)
         btn_row.addWidget(self.btn_run_diag)
 
-        self.btn_copy_diag = QPushButton("Скопировать отчёт" if is_ru else "Copy Report")
+        self.btn_copy_diag = QPushButton(AppContext.tr("diag_btn_copy"))
         self.btn_copy_diag.setEnabled(False)
         self.btn_copy_diag.clicked.connect(self._copy_diagnostics_report)
         btn_row.addWidget(self.btn_copy_diag)
@@ -783,18 +779,14 @@ class GlobalSettingsDialog(QDialog):
     def _start_diagnostics(self):
         if self._diag_worker and self._diag_worker.isRunning():
             return
-        is_ru = AppContext.is_ru()
         self.btn_run_diag.setEnabled(False)
-        self.btn_run_diag.setText("Проверка..." if is_ru else "Checking...")
-        self.lbl_diag_subtitle.setText(
-            "Выполняется фоновая проверка окружения..." if is_ru else "Running background diagnostics..."
-        )
+        self.btn_run_diag.setText(AppContext.tr("diag_btn_running"))
+        self.lbl_diag_subtitle.setText(AppContext.tr("diag_subtitle_running"))
         self._diag_worker = SystemDiagnosticsWorker()
         self._diag_worker.finished_diagnostics.connect(self._on_diagnostics_finished)
         self._diag_worker.start()
 
     def _on_diagnostics_finished(self, results):
-        is_ru = AppContext.is_ru()
         self._diag_results = results
         color_map = {"ok": COLOR_SUCCESS, "warn": COLOR_WARNING, "error": COLOR_DANGER}
         err_count = 0
@@ -826,23 +818,17 @@ class GlobalSettingsDialog(QDialog):
 
         if err_count:
             self.lbl_diag_subtitle.setText(
-                f"Найдены ошибки: {err_count}, предупреждений: {warn_count}."
-                if is_ru
-                else f"Errors found: {err_count}, warnings: {warn_count}."
+                AppContext.tr("diag_subtitle_err").format(err=err_count, warn=warn_count)
             )
         elif warn_count:
             self.lbl_diag_subtitle.setText(
-                f"Критических ошибок нет, предупреждений: {warn_count}."
-                if is_ru
-                else f"No critical errors, warnings: {warn_count}."
+                AppContext.tr("diag_subtitle_warn").format(warn=warn_count)
             )
         else:
-            self.lbl_diag_subtitle.setText(
-                "Все проверки пройдены успешно." if is_ru else "All checks passed successfully."
-            )
+            self.lbl_diag_subtitle.setText(AppContext.tr("diag_subtitle_ok"))
 
         self.btn_run_diag.setEnabled(True)
-        self.btn_run_diag.setText("Проверить систему" if is_ru else "Run Check")
+        self.btn_run_diag.setText(AppContext.tr("diag_btn_run"))
         self.btn_copy_diag.setEnabled(bool(results))
 
     def _copy_diagnostics_report(self):
@@ -850,8 +836,7 @@ class GlobalSettingsDialog(QDialog):
             return
         text = format_diagnostics_report(self._diag_results)
         QApplication.clipboard().setText(text)
-        msg = "Отчёт диагностики скопирован в буфер обмена." if AppContext.is_ru() else "Diagnostics report copied to clipboard."
-        self.lbl_status.setText(msg)
+        self.lbl_status.setText(AppContext.tr("diag_copied"))
 
     def _add_separator(self, layout):
         line = QFrame()
@@ -1546,16 +1531,11 @@ class GlobalSettingsDialog(QDialog):
         self.btn_clear_logs.setText(AppContext.tr("glob_logs_clear"))
 
         if hasattr(self, "lbl_diag_header"):
-            is_ru = AppContext.is_ru()
-            self.lbl_diag_header.setText("Диагностика системы" if is_ru else "System Diagnostics")
+            self.lbl_diag_header.setText(AppContext.tr("diag_title"))
             if not self._diag_results:
-                self.lbl_diag_subtitle.setText(
-                    "Нажмите «Проверить систему», чтобы проверить права, FFmpeg, %TEMP% и место."
-                    if is_ru
-                    else "Click 'Run Check' to inspect permissions, FFmpeg, %TEMP%, and disk space."
-                )
-            self.btn_run_diag.setText("Проверить систему" if is_ru else "Run Check")
-            self.btn_copy_diag.setText("Скопировать отчёт" if is_ru else "Copy Report")
+                self.lbl_diag_subtitle.setText(AppContext.tr("diag_subtitle_idle"))
+            self.btn_run_diag.setText(AppContext.tr("diag_btn_run"))
+            self.btn_copy_diag.setText(AppContext.tr("diag_btn_copy"))
 
         self.btn_reset_hotkeys.setText(AppContext.tr("glob_hotkeys_reset"))
         self.table_hotkeys.setHorizontalHeaderLabels([

@@ -321,7 +321,6 @@ class HomeView(QWidget):
             self.module_requested.emit(self._ZONE_TO_TAB[zone])
 
     def _refresh_update_button(self):
-        is_ru = AppContext.is_ru()
         base_style = (
             "QPushButton { background-color: #444444; color: #eeeeee; border: 1px solid #555555; "
             "border-radius: 4px; padding: 0px 10px; font-size: 12px; font-weight: bold; }"
@@ -329,12 +328,12 @@ class HomeView(QWidget):
             "QPushButton:disabled { color: #888888; }"
         )
         if self._update_state == "checking":
-            self.btn_update.setText("Проверка..." if is_ru else "Checking...")
+            self.btn_update.setText(AppContext.tr("update_btn_checking"))
             self.btn_update.setEnabled(False)
             self.btn_update.setStyleSheet(base_style)
         elif self._update_state == "update":
             ver = self._latest_version
-            self.btn_update.setText(f"Скачать {ver}" if is_ru else f"Download {ver}")
+            self.btn_update.setText(AppContext.tr("update_btn_download").format(ver=ver))
             self.btn_update.setEnabled(True)
             self.btn_update.setStyleSheet(
                 f"QPushButton {{ background-color: {COLOR_SUCCESS}; color: #ffffff; border: none; "
@@ -342,15 +341,15 @@ class HomeView(QWidget):
                 f"QPushButton:hover {{ background-color: {COLOR_SUCCESS_HOVER}; }}"
             )
         elif self._update_state == "up_to_date":
-            self.btn_update.setText("Актуальная версия" if is_ru else "Up to date")
+            self.btn_update.setText(AppContext.tr("update_btn_up_to_date"))
             self.btn_update.setEnabled(True)
             self.btn_update.setStyleSheet(base_style)
         elif self._update_state == "error":
-            self.btn_update.setText("Ошибка проверки" if is_ru else "Check failed")
+            self.btn_update.setText(AppContext.tr("update_btn_error"))
             self.btn_update.setEnabled(True)
             self.btn_update.setStyleSheet(base_style)
         else:
-            self.btn_update.setText("Проверить обновления" if is_ru else "Check for updates")
+            self.btn_update.setText(AppContext.tr("update_btn_check"))
             self.btn_update.setEnabled(True)
             self.btn_update.setStyleSheet(base_style)
 

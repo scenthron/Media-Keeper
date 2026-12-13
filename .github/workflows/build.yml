@@ -28,8 +28,9 @@ jobs:
         pip install pyinstaller pytest
 
     - name: Run automated tests
+      timeout-minutes: 3
       run: |
-        pytest src/tests --ignore=src/tests/test_real_gui_perf.py --ignore=src/tests/test_performance.py --ignore=src/tests/test_explorer_launch.py -q
+        pytest src/tests --ignore=src/tests/test_real_gui_perf.py --ignore=src/tests/test_performance.py --ignore=src/tests/test_explorer_launch.py -o faulthandler_timeout=30 -q
 
     - name: Run build script
       run: |

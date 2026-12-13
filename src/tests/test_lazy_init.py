@@ -19,13 +19,18 @@ from modules.sorter.ui_main import SorterModule
 class TestLazyTabInitialization(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from config import AppContext
+        cls._prev_ffmpeg_dismissed = getattr(AppContext, "ffmpeg_warning_dismissed", False)
+        AppContext.ffmpeg_warning_dismissed = True
         cls.shell = MediaKeeperShell()
 
     @classmethod
     def tearDownClass(cls):
+        from config import AppContext
         cls.shell.close()
         QThreadPool.globalInstance().waitForDone(3000)
         QCoreApplication.processEvents()
+        AppContext.ffmpeg_warning_dismissed = cls._prev_ffmpeg_dismissed
 
     def test_01_initial_state_tabs_not_loaded(self):
         """Проверяем, что при создании окна тяжелые вкладки не инициализированы."""

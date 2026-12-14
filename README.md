@@ -6,11 +6,12 @@
 [![GUI](https://img.shields.io/badge/GUI-PyQt6%20(Qt6)-41cd52?style=for-the-badge&logo=qt)](https://www.qt.io/)
 [![AI Engine](https://img.shields.io/badge/AI%20Engine-100%25%20Offline%20DirectML-ff6f00?style=for-the-badge)](https://github.com/scenthron/Media-Keeper)
 
-*[🇷🇺 Русский](README_ru.md) | 🇬🇧 English*
+*🇬🇧 English | [🇷🇺 Русский](README_ru.md)*
 
 **An offline all-in-one tool for sorting media, analyzing disk space, safely finding duplicates and processing files with local AI.**
 
-> **📥 Download & Run:** open [Releases](https://github.com/scenthron/Media-Keeper/releases/latest) → download `Media_Keeper_*.zip` → unzip and run `Media_Keeper.exe` (no installation required).
+> **📥 Download & Run:** open [Releases](https://github.com/scenthron/Media-Keeper/releases/latest) → download `Media_Keeper_*.zip` → unzip and run `Media_Keeper.exe` (no installation required).  
+> **🔄 Updating:** simply unzip the new `Media_Keeper.exe` into the same folder replacing the old executable — all your settings, hotkeys, and caches will be preserved.
 
 **Media Keeper** is a single control center for your local media archive (photos, videos, audio, documents). It covers the full range of routine tasks: from tidying up terabytes of scattered folders and finding hidden duplicates to local face recognition with neural networks, frame-accurate video editing and gentle repair of damaged files. All of it is packed into a stylish, responsive interface with no cluttered menus and no hidden subscriptions.
 

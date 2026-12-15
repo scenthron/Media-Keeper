@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLayout,
@@ -19,8 +20,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from modules.knowledge_base.ui_dialogs import format_tag_qss, get_contrast_text_color
-from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, STYLE_CHECKBOX, TEXT_MUTED, TEXT_PRIMARY
+from modules.shared.kb_design_system import (
+    CHECKBOX_QSS,
+    DESC_EDITOR_QSS,
+    DesignStarRating,
+    DesignTagChip,
+    format_tag_qss,
+)
+from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 
 HASHTAG_RE = re.compile(r"#[\w]*[A-Za-zА-Яа-яЁё_][\w]*", re.UNICODE)
 
@@ -78,9 +85,7 @@ class DescTextEdit(QTextEdit):
         self.setMinimumHeight(64)
         self.setMaximumHeight(110)
         self.highlighter = HashtagHighlighter(self.document())
-        self.setStyleSheet(
-            f"QTextEdit {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_DEFAULT}; border-radius: 5px; padding: 6px; }}"
-        )
+        self.setStyleSheet(DESC_EDITOR_QSS)
 
     def mousePressEvent(self, event) -> None:
         was_focused = self.hasFocus()
@@ -172,68 +177,7 @@ class FlowLayout(QLayout):
         return y + line_h - rect.y() + m.bottom()
 
 
-class TagChipWidget(QFrame):
-    """Чип тега с крупной иконкой в кружке слева, счётчиком и ПКМ."""
-
-    left_clicked = pyqtSignal(str)
-    right_clicked = pyqtSignal(str)
-
-    def __init__(
-        self,
-        tag_uuid: str,
-        name: str,
-        icon: str,
-        style: str,
-        count: Optional[int] = None,
-        prefix: str = "",
-        selected: bool = False,
-        negated: bool = False,
-        dimmed: bool = False,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self.tag_uuid = tag_uuid
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(24)
-
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0 if icon else 8, 0, 8, 0)
-        lay.setSpacing(5)
-
-        if icon:
-            ic_lbl = QLabel(icon)
-            ic_lbl.setFixedSize(24, 24)
-            ic_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ic_lbl.setStyleSheet(
-                "background: rgba(0, 0, 0, 85); border-radius: 12px; font-size: 14px; border: none; color: #fff;"
-            )
-            lay.addWidget(ic_lbl)
-
-        txt = f"{prefix}{name}"
-        if count is not None:
-            txt += f" ({count})"
-        fg_col = "#ffffff" if negated else get_contrast_text_color(style)
-        lbl = QLabel(txt)
-        lbl.setStyleSheet(f"background: transparent; border: none; color: {fg_col}; font-size: 11.5px; font-weight: 600;")
-        lay.addWidget(lbl)
-
-        if negated:
-            self.setStyleSheet(
-                "QFrame { background: rgba(185,28,28,70); border: 1.5px solid #ef4444; border-radius: 12px; }"
-            )
-        else:
-            extra = "border: 2px solid #ffffff;" if selected else ""
-            self.setStyleSheet(f"QFrame {{ {format_tag_qss(style, radius=12, extra=extra)} }}")
-        if dimmed:
-            self.setWindowOpacity(0.35)
-            lbl.setStyleSheet("background: transparent; border: none; color: #9ca3af; font-size: 11.5px;")
-
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.left_clicked.emit(self.tag_uuid)
-        elif event.button() == Qt.MouseButton.RightButton:
-            self.right_clicked.emit(self.tag_uuid)
-        event.accept()
+TagChipWidget = DesignTagChip
 
 
 class TagsOverflowPopover(QFrame):
@@ -327,6 +271,7 @@ class KBFileCardWidget(QFrame):
     ):
         super().__init__(parent)
         self.file_uuid = file_rec["uuid"]
+        self.setObjectName("fileCard")
         self.setFixedSize(192, 212)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -334,7 +279,7 @@ class KBFileCardWidget(QFrame):
         border_col = "#22c55e" if is_checked else ("#3b82f6" if is_active else ("#6b7280" if is_missing else "#3c3c42"))
         border_style = "dashed" if (is_missing and not is_active and not is_checked) else "solid"
         self.setStyleSheet(
-            f"KBFileCardWidget {{ background: {'#232327' if is_missing else '#2d2d30'}; "
+            f"QFrame#fileCard {{ background: {'#232327' if is_missing else '#2d2d30'}; "
             f"border: 2px {border_style} {border_col}; border-radius: 8px; }}"
         )
 
@@ -358,38 +303,34 @@ class KBFileCardWidget(QFrame):
 
         # Бейджи поверх превью (как в Сортировщике)
         st_color = "#f97316" if is_missing else ("#22c55e" if file_rec.get("tags") else "#eab308")
-        dot = QLabel(thumb)
-        dot.setFixedSize(10, 10)
+        dot = QFrame(thumb)
+        dot.setFixedSize(11, 11)
         dot.move(6, 6)
-        dot.setStyleSheet(f"background: {st_color}; border: 1px solid #111; border-radius: 5px;")
+        dot.setStyleSheet(f"background: {st_color}; border: 1.5px solid #111; border-radius: 5px;")
 
         if is_missing:
             ph = QLabel("👻 В БД", thumb)
-            ph.move(20, 4)
+            ph.move(21, 5)
             ph.setStyleSheet("background: rgba(17,24,39,220); color: #fdba74; border: 1px solid #f97316; font-size: 9.5px; padding: 1px 4px; border-radius: 3px;")
 
         lbl_size = QLabel(format_size_short(int(file_rec.get("size", 0))), thumb)
+        lbl_size.setStyleSheet("background: rgba(0,0,0,198); color: #e5e7eb; font-size: 9.5px; padding: 1px 5px; border-radius: 4px; border: none;")
         lbl_size.adjustSize()
         lbl_size.move(180 - lbl_size.width() - 28, 5)
-        lbl_size.setStyleSheet("background: rgba(0,0,0,190); color: #e5e7eb; font-size: 9.5px; padding: 1px 4px; border-radius: 3px; border: none;")
 
         self.chk = QCheckBox(thumb)
         self.chk.setChecked(is_checked)
-        self.chk.setFixedSize(16, 16)
-        self.chk.move(160, 5)
-        self.chk.setStyleSheet(
-            STYLE_CHECKBOX
-            + "QCheckBox { background: transparent; padding: 0; margin: 0; } "
-            + "QCheckBox::indicator { width: 14px; height: 14px; border: 1.5px solid #9ca3af; background: rgba(17,17,17,210); }"
-        )
+        self.chk.setFixedSize(18, 18)
+        self.chk.move(157, 4)
+        self.chk.setStyleSheet(CHECKBOX_QSS)
         self.chk.clicked.connect(lambda: self.check_toggled.emit(self.file_uuid))
 
         ext_txt = (file_rec.get("ext") or "").lstrip(".").upper()
         if ext_txt:
             lbl_ext = QLabel(ext_txt, thumb)
+            lbl_ext.setStyleSheet("background: rgba(30,41,59,224); color: #93c5fd; border: 1px solid rgba(96,165,250,90); font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 4px;")
             lbl_ext.adjustSize()
-            lbl_ext.move(180 - lbl_ext.width() - 6, 108 - lbl_ext.height() - 5)
-            lbl_ext.setStyleSheet("background: rgba(30,41,59,220); color: #93c5fd; font-size: 9px; font-weight: bold; padding: 1px 4px; border-radius: 3px; border: none;")
+            lbl_ext.move(180 - lbl_ext.width() - 6, 108 - lbl_ext.height() - 6)
 
         # Имя
         lbl_name = QLabel(middle_elide(file_rec.get("file_name", ""), 23))
@@ -397,18 +338,16 @@ class KBFileCardWidget(QFrame):
         lbl_name.setStyleSheet("color: #f3f4f6; font-size: 11.5px; font-weight: 600; background: transparent; border: none;")
         lay.addWidget(lbl_name)
 
-        # Мета: звёзды + дата события
+        # Мета: гладкие SVG-звёзды + дата события
         meta = QHBoxLayout()
         meta.setContentsMargins(0, 0, 0, 0)
         r = int(file_rec.get("rating", 0) or 0)
-        lbl_star = QLabel("★" * r if r else "☆")
-        lbl_star.setStyleSheet("color: #f59e0b; font-size: 10.5px; background: transparent; border: none;")
-        meta.addWidget(lbl_star)
+        meta.addWidget(DesignStarRating(r, 5, star_size=11))
         meta.addStretch()
         ev_parts = [file_rec.get("event_year", ""), file_rec.get("event_month", ""), file_rec.get("event_day", "")]
         ev_str = "-".join(p for p in ev_parts if p)
         if ev_str:
-            lbl_dt = QLabel(f"📅 {ev_str}")
+            lbl_dt = QLabel(ev_str)
             lbl_dt.setStyleSheet("color: #9ca3af; font-size: 10px; background: transparent; border: none;")
             meta.addWidget(lbl_dt)
         lay.addLayout(meta)
@@ -426,12 +365,10 @@ class KBFileCardWidget(QFrame):
             t = tags_map.get(tid)
             if not t:
                 continue
-            ic = f"{t['icon']} " if t.get("icon") else ""
-            max_ch = 8 if ic else 11
+            max_ch = 8 if t.get("icon") else 11
             short_n = t["name"] if len(t["name"]) <= max_ch else (t["name"][: max_ch - 1] + "…")
-            chip = QLabel(f"{ic}{short_n}")
+            chip = DesignTagChip(tid, short_n, t.get("icon", ""), t.get("style", ""), compact=True)
             chip.setToolTip(t["name"])
-            chip.setStyleSheet(format_tag_qss(t.get("style", ""), radius=8, extra="padding: 1px 5px; font-size: 10px; font-weight: 600;"))
             tags_row.addWidget(chip)
             shown += 1
         if shown == 0 and htags:
@@ -461,6 +398,11 @@ class KBFileCardWidget(QFrame):
             btn_rem.clicked.connect(lambda: self.exclude_requested.emit(self.file_uuid))
             tags_row.addWidget(btn_rem)
         lay.addLayout(tags_row)
+
+        if is_missing:
+            eff = QGraphicsOpacityEffect(self)
+            eff.setOpacity(0.62)
+            self.setGraphicsEffect(eff)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

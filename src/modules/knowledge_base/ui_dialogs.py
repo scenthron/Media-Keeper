@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from modules.shared.ui_components import StyledComboBox
+from modules.shared.kb_design_system import format_tag_qss, get_contrast_text_color, parse_style_colors
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 
 ICON_GROUPS: Dict[str, List[str]] = {
@@ -58,54 +59,6 @@ QPushButton#btnPrimary:hover {{ background-color: #1d4ed8; }}
 QPushButton#btnDanger {{ background-color: #b91c1c; border-color: #ef4444; color: #fff; font-weight: bold; }}
 QPushButton#btnDanger:hover {{ background-color: #991b1b; }}
 """
-
-
-def parse_style_colors(style: str) -> Tuple[str, str, bool, str]:
-    cols = re.findall(r"#[0-9a-fA-F]{6}", style or "")
-    c1 = cols[0] if cols else "#2563eb"
-    c2 = cols[1] if len(cols) > 1 else "#ec4899"
-    use_grad = "linear-gradient" in (style or "") and len(cols) > 1
-    grad_dir = "90deg"
-    if "180deg" in (style or ""):
-        grad_dir = "180deg"
-    elif "135deg" in (style or ""):
-        grad_dir = "135deg"
-    return c1, c2, use_grad, grad_dir
-
-
-def _hex_luminance(hex_color: str) -> float:
-    h = (hex_color or "").strip().lstrip("#")
-    if len(h) == 3:
-        h = "".join(c * 2 for c in h)
-    if len(h) != 6:
-        return 0.0
-    try:
-        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        return 0.299 * r + 0.587 * g + 0.114 * b
-    except ValueError:
-        return 0.0
-
-
-def get_contrast_text_color(style: str) -> str:
-    """Возвращает контрастный цвет текста (#111827 или #ffffff) для фона тега."""
-    c1, c2, use_grad, _ = parse_style_colors(style)
-    lum = (_hex_luminance(c1) + _hex_luminance(c2)) / 2.0 if use_grad else _hex_luminance(c1)
-    return "#111827" if lum > 142 else "#ffffff"
-
-
-def format_tag_qss(style: str, radius: int = 12, extra: str = "") -> str:
-    c1, c2, use_grad, grad_dir = parse_style_colors(style)
-    if use_grad:
-        if grad_dir == "180deg":
-            bg = f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c1}, stop:1 {c2})"
-        elif grad_dir == "135deg":
-            bg = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {c1}, stop:1 {c2})"
-        else:
-            bg = f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c1}, stop:1 {c2})"
-    else:
-        bg = c1
-    fg = get_contrast_text_color(style)
-    return f"background: {bg}; border-radius: {radius}px; color: {fg}; border: 1px solid rgba(255,255,255,35); {extra}"
 
 
 class DarkPromptDialog(QDialog):

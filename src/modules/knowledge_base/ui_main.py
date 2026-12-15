@@ -55,6 +55,21 @@ from modules.knowledge_base.ui_widgets import (
     middle_elide,
 )
 from modules.knowledge_base.worker_scan import KBIntakeWorker, KBRelinkScanWorker
+from modules.shared.kb_design_system import (
+    COMBO_COMPACT_QSS,
+    COMPACT_INPUT_QSS,
+    PILL_ACTIVE_QSS,
+    PILL_ASSIGN_QSS,
+    PILL_DANGER_SOLID_QSS,
+    PILL_DEFAULT_QSS,
+    SCROLLBAR_QSS,
+    SEARCH_INPUT_QSS,
+    DesignGroupHeader,
+    DesignStarRating,
+    DesignStatusRow,
+    DesignSubgroupBox,
+    make_design_pill,
+)
 from modules.shared.ui_components import StyledComboBox
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 from utils_common import reveal_in_explorer
@@ -191,7 +206,10 @@ class KnowledgeBaseModule(QWidget):
 
     # ── UI Construction ──────────────────────────────────────────────────────
     def _build_ui(self) -> None:
-        self.setStyleSheet(f"KnowledgeBaseModule {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; }}")
+        self.setStyleSheet(
+            f"KnowledgeBaseModule {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; }} "
+            f"{SCROLLBAR_QSS} {COMBO_COMPACT_QSS}"
+        )
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -275,9 +293,7 @@ class KnowledgeBaseModule(QWidget):
         swl.setSpacing(2)
         self.inp_search = QLineEdit()
         self.inp_search.setPlaceholderText("🔍 Текст или #хэштег...")
-        self.inp_search.setStyleSheet(
-            f"QLineEdit {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_DEFAULT}; border-radius: 5px; padding: 4px 8px; }}"
-        )
+        self.inp_search.setStyleSheet(SEARCH_INPUT_QSS)
         self.inp_search.textChanged.connect(self._on_search_changed)
         self.btn_clear_search = QPushButton("✕")
         self.btn_clear_search.setFixedSize(24, 24)
@@ -429,24 +445,12 @@ class KnowledgeBaseModule(QWidget):
         return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons", filename)
 
     def _mk_pill(self, text: str, slot) -> QPushButton:
-        b = QPushButton(text)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setStyleSheet(
-            "QPushButton { background: #333; color: #ddd; border: 1px solid #4b4b4b; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; }"
-            "QPushButton:hover { background: #404045; }"
-        )
+        b = make_design_pill(text, "default")
         b.clicked.connect(slot)
         return b
 
     def _mk_mini_pill(self, text: str, slot, tooltip: str = "") -> QPushButton:
-        b = QPushButton(text)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        if tooltip:
-            b.setToolTip(tooltip)
-        b.setStyleSheet(
-            "QPushButton { background: #2f2f35; color: #ddd; border: 1px solid #484850; border-radius: 4px; padding: 2px 6px; font-size: 11px; }"
-            "QPushButton:hover { background: #3f3f48; }"
-        )
+        b = make_design_pill(text, "mini", tooltip=tooltip)
         b.clicked.connect(slot)
         return b
 
@@ -505,15 +509,9 @@ class KnowledgeBaseModule(QWidget):
             self.cb_rating_op.addItem(sym, op)
         self.cb_rating_op.currentIndexChanged.connect(self._on_rating_op_changed)
         rrow.addWidget(self.cb_rating_op)
-        self.filter_star_btns: List[QPushButton] = []
-        for n in range(1, 6):
-            sb = QPushButton("★")
-            sb.setFixedSize(22, 22)
-            sb.setCursor(Qt.CursorShape.PointingHandCursor)
-            sb.setStyleSheet("background: transparent; border: none; font-size: 16px; color: #555; padding: 0;")
-            sb.clicked.connect(lambda _=False, num=n: self._set_rating_star_filter(num))
-            self.filter_star_btns.append(sb)
-            rrow.addWidget(sb)
+        self.filter_stars = DesignStarRating(0, 5, star_size=16, interactive=True)
+        self.filter_stars.star_clicked.connect(self._set_rating_star_filter)
+        rrow.addWidget(self.filter_stars)
         rrow.addStretch()
         self.btn_no_rating = self._mk_mini_pill("Без ★", self._toggle_no_rating)
         rrow.addWidget(self.btn_no_rating)
@@ -557,9 +555,11 @@ class KnowledgeBaseModule(QWidget):
         rng_row.setSpacing(4)
         self.inp_date_from = QLineEdit()
         self.inp_date_from.setMinimumWidth(0)
+        self.inp_date_from.setStyleSheet(COMPACT_INPUT_QSS)
         self.inp_date_from.setPlaceholderText("От ГГГГ-ММ-ДД")
         self.inp_date_to = QLineEdit()
         self.inp_date_to.setMinimumWidth(0)
+        self.inp_date_to.setStyleSheet(COMPACT_INPUT_QSS)
         self.inp_date_to.setPlaceholderText("До ГГГГ-ММ-ДД")
         self.inp_date_from.editingFinished.connect(self._on_date_range_changed)
         self.inp_date_to.editingFinished.connect(self._on_date_range_changed)
@@ -599,15 +599,9 @@ class KnowledgeBaseModule(QWidget):
         # Звёзды + действия
         act_row = QHBoxLayout()
         act_row.setSpacing(3)
-        self.insp_star_btns: List[QPushButton] = []
-        for n in range(1, 6):
-            sb = QPushButton("★")
-            sb.setFixedSize(22, 22)
-            sb.setCursor(Qt.CursorShape.PointingHandCursor)
-            sb.setStyleSheet("background: transparent; border: none; font-size: 17px; color: #555; padding: 0;")
-            sb.clicked.connect(lambda _=False, num=n: self._set_target_rating(num))
-            self.insp_star_btns.append(sb)
-            act_row.addWidget(sb)
+        self.insp_stars = DesignStarRating(0, 5, star_size=18, interactive=True)
+        self.insp_stars.star_clicked.connect(self._set_target_rating)
+        act_row.addWidget(self.insp_stars)
         btn_clr_r = self._mk_mini_pill("×", lambda: self._set_target_rating(0), "Сбросить оценку")
         btn_clr_r.setFixedSize(22, 22)
         act_row.addWidget(btn_clr_r)
@@ -638,7 +632,7 @@ class KnowledgeBaseModule(QWidget):
         self.cb_ev_year.currentIndexChanged.connect(self._on_ev_year_changed)
         self.cb_ev_month.currentIndexChanged.connect(self._on_ev_month_changed)
         self.cb_ev_day.currentIndexChanged.connect(self._on_ev_day_changed)
-        dt_box.addWidget(self.cb_ev_year, 3)
+        dt_box.addWidget(self.cb_ev_year, 4)
         dt_box.addWidget(self.cb_ev_month, 4)
         dt_box.addWidget(self.cb_ev_day, 3)
         dt_box.addWidget(self._mk_mini_pill("Из файла", self._copy_date_from_file_btn, "Взять дату из EXIF / файла"))
@@ -944,9 +938,7 @@ class KnowledgeBaseModule(QWidget):
             self.btn_pc_alias.setText(f"💻 {pc['pc_alias']}")
 
     def _pill_qss(self, active: bool) -> str:
-        if active:
-            return "QPushButton { background: #2563eb; color: #fff; border: 1px solid #3b82f6; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; font-weight: bold; }"
-        return "QPushButton { background: #333; color: #ddd; border: 1px solid #4b4b4b; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; } QPushButton:hover { background: #404045; }"
+        return PILL_ACTIVE_QSS if active else PILL_DEFAULT_QSS
 
     def _clear_layout(self, lay) -> None:
         while lay.count():
@@ -1043,35 +1035,15 @@ class KnowledgeBaseModule(QWidget):
             ("untagged", "#eab308", "Без тегов (в БД)"),
         ]
         for k, dot_col, title in status_defs:
-            row = QHBoxLayout()
-            row.setSpacing(6)
             on = k in self.visible_statuses
-            eye = QPushButton("●" if on else "○")
-            eye.setFixedSize(22, 20)
-            eye.setCursor(Qt.CursorShape.PointingHandCursor)
-            eye.setToolTip("Показать / скрыть статус")
-            eye.setStyleSheet(
-                f"QPushButton {{ background: {'#1e293b' if on else '#252529'}; color: {'#60a5fa' if on else '#6b7280'}; "
-                f"border: 1px solid {'#3b82f6' if on else '#3f3f46'}; border-radius: 4px; font-size: 11px; padding: 0; }}"
-            )
-            eye.clicked.connect(lambda _=False, sk=k: self._toggle_status_eye(sk))
-            dot = QFrame()
-            dot.setFixedSize(9, 9)
-            dot.setStyleSheet(f"background: {dot_col}; border-radius: 4px; border: none;")
-            lbl = QPushButton(f"{title} ({cnts[k]})")
-            lbl.setCursor(Qt.CursorShape.PointingHandCursor)
-            lbl.setStyleSheet("text-align: left; background: transparent; color: #e5e7eb; border: none; font-size: 11.5px; padding: 1px 0;")
-            lbl.clicked.connect(lambda _=False, sk=k: self._solo_status(sk))
-            row.addWidget(eye)
-            row.addWidget(dot)
-            row.addWidget(lbl, 1)
-            self.statuses_lay.addLayout(row)
+            srow = DesignStatusRow(dot_col, title, cnts[k], visible_on=on)
+            srow.eye_clicked.connect(lambda sk=k: self._toggle_status_eye(sk))
+            srow.solo_clicked.connect(lambda sk=k: self._solo_status(sk))
+            self.statuses_lay.addWidget(srow)
         self.btn_toggle_statuses.setText("Скрыть все" if len(self.visible_statuses) == 3 else "Показать все")
 
         # Звёзды
-        for i, sb in enumerate(self.filter_star_btns, 1):
-            lit = not self.no_rating_only and self.rating_star >= i
-            sb.setStyleSheet(f"background: transparent; border: none; font-size: 16px; color: {'#f59e0b' if lit else '#555'};")
+        self.filter_stars.set_rating(0 if self.no_rating_only else self.rating_star)
         self.btn_no_rating.setStyleSheet(self._pill_qss(self.no_rating_only))
 
         # Каскад дат
@@ -1219,8 +1191,7 @@ class KnowledgeBaseModule(QWidget):
         if is_multi:
             self.lbl_insp_name.setText(f"Выбрано файлов: {len(targets)}")
             self.lbl_insp_meta.setText("Оценка, дата и теги ниже применяются ко всей группе")
-            for sb in self.insp_star_btns:
-                sb.setStyleSheet("background: transparent; border: none; font-size: 18px; color: #555;")
+            self.insp_stars.set_rating(0)
         elif active:
             if active.get("thumbnail_blob"):
                 pm = QPixmap()
@@ -1233,8 +1204,7 @@ class KnowledgeBaseModule(QWidget):
             res = f"{active['width']}×{active['height']}" if active.get("width") else "—"
             self.lbl_insp_meta.setText(f"{format_size_short(int(active.get('size', 0)))}  •  {res}  •  ПК: {active.get('last_seen_pc', '')}")
             r = int(active.get("rating", 0) or 0)
-            for i, sb in enumerate(self.insp_star_btns, 1):
-                sb.setStyleSheet(f"background: transparent; border: none; font-size: 18px; color: {'#f59e0b' if i <= r else '#555'};")
+            self.insp_stars.set_rating(r)
             if not self.desc_edit.hasFocus():
                 self.desc_edit.blockSignals(True)
                 self.desc_edit.setPlainText(active.get("description", ""))
@@ -1303,32 +1273,33 @@ class KnowledgeBaseModule(QWidget):
 
         for g in self.groups_cache:
             g_card = QFrame()
-            g_card.setStyleSheet("QFrame { background: #27272b; border: 1px solid #38383d; border-radius: 6px; }")
+            g_card.setObjectName("groupCard")
+            g_card.setStyleSheet("QFrame#groupCard { background: #27272b; border: 1px solid #38383d; border-radius: 6px; }")
             gl = QVBoxLayout(g_card)
-            gl.setContentsMargins(6, 5, 6, 6)
+            gl.setContentsMargins(1, 1, 1, 6)
             gl.setSpacing(4)
 
-            ghdr = QHBoxLayout()
             ic = f"{g['icon']} " if g.get("icon") else ""
-            b_grp = QPushButton(f" {ic}{g['name']}")
-            b_grp.setIcon(QIcon(self._icon_path("move-right.svg" if g.get("collapsed") else "chevron-down.svg")))
-            b_grp.setIconSize(QSize(11, 11))
-            b_grp.setCursor(Qt.CursorShape.PointingHandCursor)
-            b_grp.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {g['color']}; font-weight: bold; font-size: 11.5px; padding: 2px 0;")
-            b_grp.clicked.connect(lambda _=False, gid=g["uuid"], col=bool(g.get("collapsed")): self._toggle_group(gid, not col))
-            ghdr.addWidget(b_grp, 1)
+            g_btns: List[QPushButton] = []
             if self.tag_mode == "assign":
-                ghdr.addWidget(self._mk_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)))
-                ghdr.addWidget(self._mk_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)))
+                g_btns.append(self._mk_mini_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)))
+                g_btns.append(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)))
                 if self.assign_submode == "edit":
-                    ghdr.addWidget(self._mk_pill("✏️", lambda _=False, grp=g: self._open_entity_edit("group", grp)))
+                    g_btns.append(self._mk_mini_pill("✏️", lambda _=False, grp=g: self._open_entity_edit("group", grp)))
                 elif self.assign_submode == "delete":
-                    ghdr.addWidget(self._mk_pill("🗑", lambda _=False, grp=g: self._delete_group_confirm(grp)))
-            gl.addLayout(ghdr)
+                    g_btns.append(self._mk_mini_pill("🗑", lambda _=False, grp=g: self._delete_group_confirm(grp)))
+            g_hdr = DesignGroupHeader(
+                f" {ic}{g['name']}",
+                accent_color=g.get("color", "#3b82f6"),
+                collapsed=bool(g.get("collapsed")),
+                extra_buttons=g_btns,
+            )
+            g_hdr.toggled.connect(lambda gid=g["uuid"], col=bool(g.get("collapsed")): self._toggle_group(gid, not col))
+            gl.addWidget(g_hdr)
 
             if not g.get("collapsed"):
                 top_w = QWidget()
-                top_f = FlowLayout(top_w, margin=2, spacing=4)
+                top_f = FlowLayout(top_w, margin=6, spacing=4)
                 for t in self.tags_cache:
                     if t["group_uuid"] == g["uuid"] and not t.get("subgroup_uuid"):
                         top_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
@@ -1337,10 +1308,12 @@ class KnowledgeBaseModule(QWidget):
                 for sg in self.subgroups_cache:
                     if sg["group_uuid"] != g["uuid"]:
                         continue
-                    sg_box = QFrame()
-                    sg_box.setStyleSheet(f"QFrame {{ border-left: 2px dashed {sg.get('color', '#555')}; background: rgba(255,255,255,5); border-radius: 4px; }}")
+                    sg_wrap = QWidget()
+                    swl = QVBoxLayout(sg_wrap)
+                    swl.setContentsMargins(6, 0, 6, 0)
+                    sg_box = DesignSubgroupBox(line_color=sg.get("color", "#60a5fa"))
                     sgl = QVBoxLayout(sg_box)
-                    sgl.setContentsMargins(6, 4, 4, 4)
+                    sgl.setContentsMargins(8, 4, 4, 4)
                     sgl.setSpacing(3)
                     sgh = QHBoxLayout()
                     sg_ic = f"{sg['icon']} " if sg.get("icon") else ""
@@ -1352,11 +1325,11 @@ class KnowledgeBaseModule(QWidget):
                     b_sg.clicked.connect(lambda _=False, sid=sg["uuid"], col=bool(sg.get("collapsed")): self._toggle_subgroup(sid, not col))
                     sgh.addWidget(b_sg, 1)
                     if self.tag_mode == "assign":
-                        sgh.addWidget(self._mk_pill("+ Тег", lambda _=False, gid=g["uuid"], sid=sg["uuid"]: self._open_entity_builder("tag", gid, sid)))
+                        sgh.addWidget(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"], sid=sg["uuid"]: self._open_entity_builder("tag", gid, sid)))
                         if self.assign_submode == "edit":
-                            sgh.addWidget(self._mk_pill("✏️", lambda _=False, sgrp=sg: self._open_entity_edit("subgroup", sgrp)))
+                            sgh.addWidget(self._mk_mini_pill("✏️", lambda _=False, sgrp=sg: self._open_entity_edit("subgroup", sgrp)))
                         elif self.assign_submode == "delete":
-                            sgh.addWidget(self._mk_pill("🗑", lambda _=False, sgrp=sg: self._delete_subgroup_confirm(sgrp)))
+                            sgh.addWidget(self._mk_mini_pill("🗑", lambda _=False, sgrp=sg: self._delete_subgroup_confirm(sgrp)))
                     sgl.addLayout(sgh)
                     if not sg.get("collapsed"):
                         sg_w = QWidget()
@@ -1365,7 +1338,8 @@ class KnowledgeBaseModule(QWidget):
                             if t["group_uuid"] == g["uuid"] and t.get("subgroup_uuid") == sg["uuid"]:
                                 sg_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
                         sgl.addWidget(sg_w)
-                    gl.addWidget(sg_box)
+                    swl.addWidget(sg_box)
+                    gl.addWidget(sg_wrap)
             self.groups_lay.addWidget(g_card)
 
     def _make_tree_chip(self, t: Dict[str, Any], cnt: int) -> TagChipWidget:

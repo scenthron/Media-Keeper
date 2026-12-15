@@ -237,12 +237,14 @@ class MediaKeeperShell(QMainWindow):
         self._editor_tab = None
         self._cleaner_tab = None
         self._analyzer_tab = None
+        self._kb_tab = None
 
         self.stack.addWidget(self.sorter_tab)   # 0: Sorter
         self.stack.addWidget(QWidget())          # 1: Editor placeholder
         self.stack.addWidget(QWidget())          # 2: Cleaner placeholder
         self.stack.addWidget(QWidget())          # 3: Analyzer placeholder
         self.stack.addWidget(self.home_tab)     # 4: Home (embedded launcher)
+        self.stack.addWidget(QWidget())          # 5: Knowledge Base placeholder
         logging.info("Вкладки Главная, Сортировщик и заглушки модулей добавлены в QStackedWidget.")
         
         self.drawer = NavigationDrawer(self.central_widget)
@@ -283,6 +285,8 @@ class MediaKeeperShell(QMainWindow):
             self._ensure_cleaner_loaded()
         elif initial_tab == 3:
             self._ensure_analyzer_loaded()
+        elif initial_tab == 5:
+            self._ensure_kb_loaded()
         self.stack.setCurrentIndex(initial_tab)
         self.drawer.set_active_tab(initial_tab)
 
@@ -313,6 +317,14 @@ class MediaKeeperShell(QMainWindow):
     @analyzer_tab.setter
     def analyzer_tab(self, value):
         self._analyzer_tab = value
+
+    @property
+    def kb_tab(self):
+        return self._ensure_kb_loaded()
+
+    @kb_tab.setter
+    def kb_tab(self, value):
+        self._kb_tab = value
 
     def _ensure_editor_loaded(self):
         """Ленивая инициализация модуля Видеоредактора / Конвертеров."""
@@ -362,6 +374,21 @@ class MediaKeeperShell(QMainWindow):
         if hasattr(self._analyzer_tab, "update_ui_text"):
             self._analyzer_tab.update_ui_text()
         return self._analyzer_tab
+
+    def _ensure_kb_loaded(self):
+        """Ленивая инициализация модуля Базы знаний."""
+        if self._kb_tab is not None:
+            return self._kb_tab
+        logging.info("Ленивая инициализация модуля Базы знаний (KnowledgeBaseModule)...")
+        from modules.knowledge_base.ui_main import KnowledgeBaseModule
+        self._kb_tab = KnowledgeBaseModule()
+        old_widget = self.stack.widget(5)
+        self.stack.removeWidget(old_widget)
+        self.stack.insertWidget(5, self._kb_tab)
+        old_widget.deleteLater()
+        if hasattr(self._kb_tab, "update_ui_text"):
+            self._kb_tab.update_ui_text()
+        return self._kb_tab
 
     def _preload_background_tabs(self):
         """Фоновый прогрев оставшихся модулей по очереди спустя время после отрисовки окна."""
@@ -468,6 +495,8 @@ class MediaKeeperShell(QMainWindow):
             self._ensure_cleaner_loaded()
         elif index == 3:
             self._ensure_analyzer_loaded()
+        elif index == 5:
+            self._ensure_kb_loaded()
 
         self.stack.setCurrentIndex(index)
         self.drawer.set_active_tab(index)
@@ -579,6 +608,8 @@ class MediaKeeperShell(QMainWindow):
             self._analyzer_tab.update_ui_text()
         if self._cleaner_tab is not None and hasattr(self._cleaner_tab, "update_ui_text"):
             self._cleaner_tab.update_ui_text()
+        if self._kb_tab is not None and hasattr(self._kb_tab, "update_ui_text"):
+            self._kb_tab.update_ui_text()
 
     def on_ffmpeg_downloaded(self) -> None:
         """Вызывается при успешном скачивании FFmpeg для обновления превью видеофайлов в Сортировщике и активации видео-режима в Cleaner."""
@@ -600,6 +631,11 @@ class MediaKeeperShell(QMainWindow):
         if self._cleaner_tab is not None and hasattr(self._cleaner_tab, 'closeEvent'):
             try:
                 self._cleaner_tab.closeEvent(event)
+            except Exception:
+                pass
+        if self._kb_tab is not None and hasattr(self._kb_tab, 'closeEvent'):
+            try:
+                self._kb_tab.closeEvent(event)
             except Exception:
                 pass
         shutdown_logging() # Flush logs

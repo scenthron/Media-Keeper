@@ -41,11 +41,13 @@ class TestLazyTabInitialization(unittest.TestCase):
         self.assertIsNone(self.shell._editor_tab)
         self.assertIsNone(self.shell._cleaner_tab)
         self.assertIsNone(self.shell._analyzer_tab)
+        self.assertIsNone(self.shell._kb_tab)
 
-        # Проверяем виджеты в stack: на индексах 1, 2, 3 должны быть простые заглушки
+        # Проверяем виджеты в stack: на индексах 1, 2, 3, 5 должны быть простые заглушки
         self.assertEqual(type(self.shell.stack.widget(1)), QWidget)
         self.assertEqual(type(self.shell.stack.widget(2)), QWidget)
         self.assertEqual(type(self.shell.stack.widget(3)), QWidget)
+        self.assertEqual(type(self.shell.stack.widget(5)), QWidget)
 
     def test_02_property_access_loads_cleaner(self):
         """Проверяем, что обращение к shell.cleaner_tab лениво загружает модуль Cleaner."""
@@ -93,6 +95,10 @@ class TestLazyTabInitialization(unittest.TestCase):
         self.shell.switch_tab(3)
         self.assertEqual(self.shell.stack.currentIndex(), 3)
         self.assertIs(self.shell.stack.currentWidget(), self.shell.analyzer_tab)
+
+        self.shell.switch_tab(5)
+        self.assertEqual(self.shell.stack.currentIndex(), 5)
+        self.assertIs(self.shell.stack.currentWidget(), self.shell.kb_tab)
 
         self.shell.switch_tab(0)
         self.assertEqual(self.shell.stack.currentIndex(), 0)

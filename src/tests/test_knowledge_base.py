@@ -1,0 +1,195 @@
+"""Тесты для модуля Базы знаний (KnowledgeBaseDB, схема, миграции, теги и ленивая вкладка)."""
+
+import os
+import sqlite3
+import time
+
+import pytest
+from PyQt6.QtWidgets import QApplication
+
+from modules.knowledge_base.db_schema import (
+    CURRENT_SCHEMA_VERSION,
+    DEFAULT_TAG_GROUPS,
+    DEFAULT_TAGS,
+    MAX_PC_ROOTS_HISTORY,
+    KnowledgeBaseDB,
+    SchemaVersionError,
+)
+from modules.knowledge_base.ui_main import KnowledgeBaseModule
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+        app.setStyle("Fusion")
+    return app
+
+
+def test_db_init_and_defaults(tmp_path):
+    db_file = tmp_path / "family.mkdb"
+    db = KnowledgeBaseDB(str(db_file))
+
+    meta = db.get_meta()
+    assert meta["schema_version"] == str(CURRENT_SCHEMA_VERSION)
+    assert "app_version" in meta
+
+    groups, subgroups, tags = db.get_tag_tree()
+    assert len(groups) == len(DEFAULT_TAG_GROUPS)
+    assert len(tags) == len(DEFAULT_TAGS)
+    assert subgroups == []
+
+
+def test_db_rejects_future_schema_version(tmp_path):
+    db_file = tmp_path / "future.mkdb"
+    KnowledgeBaseDB(str(db_file))
+
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?);",
+            (str(CURRENT_SCHEMA_VERSION + 10),),
+        )
+
+    with pytest.raises(SchemaVersionError):
+        KnowledgeBaseDB(str(db_file))
+
+
+def test_db_auto_migration_creates_backup(tmp_path):
+    db_file = tmp_path / "old.mkdb"
+    KnowledgeBaseDB(str(db_file))
+
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '0');")
+
+    db = KnowledgeBaseDB(str(db_file))
+    assert db.get_meta()["schema_version"] == str(CURRENT_SCHEMA_VERSION)
+    assert os.path.exists(f"{db_file}.v0.bak")
+
+
+def test_pc_roots_limit_and_crud(tmp_path):
+    db_file = tmp_path / "pcs.mkdb"
+    db = KnowledgeBaseDB(str(db_file))
+
+    # Создаём больше MAX_PC_ROOTS_HISTORY уникальных ПК
+    for i in range(MAX_PC_ROOTS_HISTORY + 3):
+        pc_id = f"PC-{i}"
+        db.add_pc_root(str(tmp_path / f"root_{i}"), pc_id=pc_id)
+        # Небольшой сдвиг last_used_at для детерминированного порядка
+        with db._connect() as conn:
+            conn.execute(
+                "UPDATE pc_roots SET last_used_at = ? WHERE pc_id = ?;",
+                (f"2099-01-01 00:00:{i:02d}", pc_id),
+            )
+
+    all_pcs = db.get_all_pc_roots()
+    assert len(all_pcs) == MAX_PC_ROOTS_HISTORY
+    assert all_pcs[0]["pc_id"] == f"PC-{MAX_PC_ROOTS_HISTORY + 2}"
+
+    roots = db.add_pc_root(str(tmp_path / "extra"), pc_id=all_pcs[0]["pc_id"])
+    assert len(roots) == 2
+    roots = db.remove_pc_root(str(tmp_path / "extra"), pc_id=all_pcs[0]["pc_id"])
+    assert len(roots) == 1
+
+
+def test_normalized_directories_and_file_crud(tmp_path):
+    db_file = tmp_path / "files.mkdb"
+    db = KnowledgeBaseDB(str(db_file))
+
+    shared_dir = tmp_path / "photos"
+    shared_dir.mkdir()
+    f1 = shared_dir / "a.jpg"
+    f2 = shared_dir / "b.jpg"
+
+    uid1 = db.upsert_file(
+        {
+            "md5": "hash1",
+            "size": 100,
+            "mime_type": "image",
+            "ext": "jpg",
+            "full_path": str(f1),
+            "rating": 4,
+            "event_year": "2026",
+            "description": "Поездка #море",
+        },
+        pc_id="MY-PC",
+    )
+    uid2 = db.upsert_file(
+        {
+            "md5": "hash2",
+            "size": 200,
+            "mime_type": "image",
+            "ext": "jpg",
+            "full_path": str(f2),
+        },
+        pc_id="MY-PC",
+    )
+
+    with db._connect() as conn:
+        dirs = conn.execute("SELECT * FROM directories WHERE pc_id = 'MY-PC';").fetchall()
+        assert len(dirs) == 1
+
+    files = db.get_all_files(pc_id="MY-PC")
+    assert len(files) == 2
+    by_id = {f["uuid"]: f for f in files}
+    assert by_id[uid1]["rating"] == 4
+    assert by_id[uid1]["full_path"] == os.path.normpath(str(f1))
+
+    with pytest.raises(ValueError):
+        db.update_file_fields(uid1, rating=6)
+
+    db.update_file_fields(uid1, rating=5, description="Обновлено")
+    new_loc = tmp_path / "moved" / "a_renamed.jpg"
+    db.update_file_location(uid1, str(new_loc), pc_id="MY-PC")
+
+    updated = {f["uuid"]: f for f in db.get_all_files(pc_id="MY-PC")}[uid1]
+    assert updated["rating"] == 5
+    assert updated["file_name"] == "a_renamed.jpg"
+    assert updated["full_path"] == os.path.normpath(str(new_loc))
+
+    db.delete_file(uid2)
+    assert len(db.get_all_files(pc_id="MY-PC")) == 1
+
+
+def test_tags_subgroups_and_saved_filters_cascade(tmp_path):
+    db_file = tmp_path / "tags.mkdb"
+    db = KnowledgeBaseDB(str(db_file))
+
+    gid = db.create_group("Путешествия", icon="✈️", color="#10b981")
+    sgid = db.create_subgroup(gid, "Европа", icon="🏰", color="#60a5fa")
+    tid1 = db.create_tag(gid, "Париж", icon="🗼", style="background:#ec4899", subgroup_uuid=sgid)
+    tid2 = db.create_tag(gid, "Рим", icon="🏛", style="background:#f59e0b")
+
+    fuid = db.upsert_file({"md5": "h1", "file_name": "trip.jpg", "full_path": str(tmp_path / "trip.jpg")})
+    db.assign_tag([fuid], tid1)
+    db.assign_tag([fuid], tid2)
+
+    sfid = db.save_filter("Поездки", {"tags": [tid1, tid2], "neg_tags": [tid1]})
+    assert len(db.get_saved_filters()) == 1
+
+    # Удаляем tid1 — должен каскадно удалиться из file_tags и saved_filters
+    affected = db.delete_tag(tid1)
+    assert affected == 1
+
+    f = db.get_all_files()[0]
+    assert f["tags"] == [tid2]
+
+    sf = db.get_saved_filters()[0]
+    assert sf["query"]["tags"] == [tid2]
+    assert sf["query"]["neg_tags"] == []
+
+    db.unassign_tag([fuid], tid2)
+    assert db.get_all_files()[0]["tags"] == []
+
+    db.delete_saved_filter(sfid)
+    assert db.get_saved_filters() == []
+
+
+def test_kb_widget_smoke(qapp, tmp_path):
+    db_file = tmp_path / "ui_test.mkdb"
+    widget = KnowledgeBaseModule()
+    widget._open_db(str(db_file))
+    assert widget.db is not None
+    widget.update_ui_text()
+    widget.close()
+    widget.deleteLater()

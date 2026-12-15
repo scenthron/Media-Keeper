@@ -139,15 +139,16 @@ class NavigationDrawer(QWidget):
         self.tab_map = {}
 
         # Индексы вкладок в QStackedWidget (main.py):
-        # 0=Сортировщик, 1=Редактор, 2=Дубликаты, 3=Анализатор, 4=Главная
+        # 0=Сортировщик, 1=Редактор, 2=Дубликаты, 3=Анализатор, 4=Главная, 5=База знаний
 
         # Вкладки — новый порядок по приоритету
         tabs = [
-            (4, "tab_home",      "star-color.svg"),         # Главная (встроенный лаунчер)
-            (0, "tab_sorter",    "folder-color.svg"),       # Сортировщик
-            (3, "tab_analyzer",  "diagram-pie-color.svg"),  # Анализатор диска
-            (2, "tab_cleaner",   "broom-color.svg"),        # Поиск дубликатов
-            (1, "tab_converter", "tools-color.svg"),        # Редактор / Конвертер
+            (4, "tab_home",           "star-color.svg"),         # Главная (встроенный лаунчер)
+            (0, "tab_sorter",         "folder-color.svg"),       # Сортировщик
+            (3, "tab_analyzer",       "diagram-pie-color.svg"),  # Анализатор диска
+            (2, "tab_cleaner",        "broom-color.svg"),        # Поиск дубликатов
+            (1, "tab_converter",      "tools-color.svg"),        # Редактор / Конвертер
+            (5, "tab_knowledge_base", "tag-color.svg"),          # База знаний
         ]
 
         for stack_idx, key, icon in tabs:

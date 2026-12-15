@@ -1,0 +1,2044 @@
+"""Главный экран модуля «База знаний» (Этап 1 MVP по макету v1.16)."""
+
+import configparser
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from PyQt6.QtCore import QDate, QPoint, Qt, QUrl
+from PyQt6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtWidgets import (
+    QApplication,
+    QDateEdit,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config import AppContext
+from logic_paths import get_app_data_dir
+from modules.knowledge_base.db_schema import KnowledgeBaseDB, SchemaVersionError
+from modules.knowledge_base.ui_dialogs import (
+    ActionLogDialog,
+    DarkConfirmDialog,
+    DarkPromptDialog,
+    DatabaseEditorDialog,
+    EntityBuilderDialog,
+    ExtFilterDialog,
+    QuickPreviewSettingsDialog,
+    RelinkMissingDialog,
+)
+from modules.knowledge_base.ui_widgets import (
+    FlowLayout,
+    KBFileCardWidget,
+    QuickPreviewPopup,
+    TagChipWidget,
+    TagsOverflowPopover,
+    DescTextEdit,
+    copy_file_to_clipboard,
+    extract_hashtags,
+    format_size_short,
+    middle_elide,
+)
+from modules.knowledge_base.worker_scan import KBIntakeWorker, KBRelinkScanWorker
+from modules.shared.ui_components import StyledComboBox
+from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
+from utils_io import safe_path_exists
+
+MONTH_NAMES = {
+    "01": "01 Январь", "02": "02 Февраль", "03": "03 Март", "04": "04 Апрель",
+    "05": "05 Май", "06": "06 Июнь", "07": "07 Июль", "08": "08 Август",
+    "09": "09 Сентябрь", "10": "10 Октябрь", "11": "11 Ноябрь", "12": "12 Декабрь",
+}
+
+
+class KnowledgeBaseModule(QWidget):
+    """Модуль «База знаний» (тег-каталог с одной активной `.mkdb` за раз)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+
+        self.db: Optional[KnowledgeBaseDB] = None
+        self.known_dbs: List[str] = []
+        self.files_cache: List[Dict[str, Any]] = []
+        self.groups_cache: List[Dict[str, Any]] = []
+        self.subgroups_cache: List[Dict[str, Any]] = []
+        self.tags_cache: List[Dict[str, Any]] = []
+        self.tags_map: Dict[str, Dict[str, Any]] = {}
+
+        # Состояние фильтров и UI
+        self.filter_mode = "types"  # types | exts
+        self.active_types: Set[str] = {"image", "video", "audio", "other"}
+        self.active_exts: Set[str] = set()
+        self.visible_statuses: Set[str] = {"found", "not_found", "untagged"}
+        self.rating_op = "="
+        self.rating_star = 0
+        self.no_rating_only = False
+        self.date_field = "event"  # event | added | file
+        self.year_filter = "all"
+        self.month_filter = "all"
+        self.day_filter = "all"
+        self.date_from = ""
+        self.date_to = ""
+        self.search_text = ""
+        self.tag_logic = "AND"  # AND | OR
+        self.selected_tags: Set[str] = set()
+        self.negated_tags: Set[str] = set()
+        self.selected_hashtags: Set[str] = set()
+        self.negated_hashtags: Set[str] = set()
+
+        self.sort_dir = "asc"
+        self.sort_by = "status"
+        self.view_mode = "grid"  # grid | table
+        self.tag_mode = "filter"  # filter | assign
+        self.assign_submode = "normal"  # normal | edit | delete
+        self.quick_preview_on = False
+        self.quick_preview_size = (380, 280)
+
+        self.active_file_uuid: Optional[str] = None
+        self.multi_select: Set[str] = set()
+        self.intake_items: Optional[List[Dict[str, Any]]] = None
+        self._workers: List[Any] = []
+
+        self.tags_popover = TagsOverflowPopover(self)
+        self.tags_popover.tag_clicked.connect(self._on_popover_tag_clicked)
+        self.tags_popover.hashtag_clicked.connect(self._toggle_search_hashtag)
+        self.quick_popup = QuickPreviewPopup(self)
+
+        self._build_ui()
+        self._bind_shortcuts()
+        self._load_known_dbs()
+
+    # ── Config persistence ───────────────────────────────────────────────────
+    def _cfg_path(self) -> str:
+        return os.path.join(get_app_data_dir(), "kb_settings.ini")
+
+    def _default_db_path(self) -> str:
+        return os.path.join(get_app_data_dir(), "knowledge_bases", "Main_Archive.mkdb")
+
+    def _load_known_dbs(self) -> None:
+        cp = configparser.ConfigParser()
+        p = self._cfg_path()
+        active_path = ""
+        if os.path.exists(p):
+            try:
+                cp.read(p, encoding="utf-8")
+                raw = cp.get("KB", "known_dbs", fallback="")
+                self.known_dbs = [x for x in raw.split("|") if x and safe_path_exists(x)]
+                active_path = cp.get("KB", "active_db", fallback="")
+            except Exception:
+                pass
+        if not self.known_dbs:
+            def_p = self._default_db_path()
+            self.known_dbs = [def_p]
+            active_path = def_p
+        if not active_path or active_path not in self.known_dbs:
+            active_path = self.known_dbs[0]
+        self._open_db(active_path)
+
+    def _save_known_dbs(self) -> None:
+        cp = configparser.ConfigParser()
+        cp["KB"] = {
+            "known_dbs": "|".join(self.known_dbs),
+            "active_db": self.db.db_path if self.db else "",
+        }
+        try:
+            os.makedirs(os.path.dirname(self._cfg_path()), exist_ok=True)
+            with open(self._cfg_path(), "w", encoding="utf-8") as f:
+                cp.write(f)
+        except Exception:
+            pass
+
+    def _open_db(self, db_path: str) -> None:
+        try:
+            self.db = KnowledgeBaseDB(db_path)
+        except SchemaVersionError as exc:
+            DarkConfirmDialog("Версия базы не поддерживается", str(exc), ok_text="Понятно", parent=self).exec()
+            return
+        if db_path not in self.known_dbs:
+            self.known_dbs.append(db_path)
+        self._save_known_dbs()
+        self.selected_tags.clear()
+        self.negated_tags.clear()
+        self.multi_select.clear()
+        self.active_file_uuid = None
+        self.intake_items = None
+        self._reload_from_db()
+
+    def _reload_from_db(self) -> None:
+        if not self.db:
+            return
+        self.files_cache = self.db.get_all_files()
+        self.groups_cache, self.subgroups_cache, self.tags_cache = self.db.get_tag_tree()
+        self.tags_map = {t["uuid"]: t for t in self.tags_cache}
+        self._refresh_all_ui()
+
+    # ── UI Construction ──────────────────────────────────────────────────────
+    def _build_ui(self) -> None:
+        self.setStyleSheet(f"KnowledgeBaseModule {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; }}")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # 1. Верхняя шапка
+        top = QFrame()
+        top.setFixedHeight(44)
+        top.setStyleSheet(f"QFrame {{ background: {BG_PANEL}; border-bottom: 1px solid {BORDER_DEFAULT}; }}")
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(56, 4, 12, 4)  # 56px слева под кнопку меню ☰
+        tl.setSpacing(8)
+
+        self.lbl_title = QLabel("База знаний")
+        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #fff; border: none;")
+        tl.addWidget(self.lbl_title)
+
+        self.type_btns: Dict[str, QPushButton] = {}
+        self.btn_type_all = self._mk_pill("Все", self._toggle_all_types)
+        tl.addWidget(self.btn_type_all)
+        for key, title in [("image", "📷 Фото"), ("video", "🎬 Видео"), ("audio", "🎵 Аудио"), ("other", "📄 Прочие")]:
+            b = self._mk_pill(title, lambda _=False, k=key: self._toggle_type(k))
+            self.type_btns[key] = b
+            tl.addWidget(b)
+
+        self.btn_exts = self._mk_pill("Расширения ▾", self._open_ext_dialog)
+        tl.addWidget(self.btn_exts)
+        tl.addStretch()
+
+        self.btn_pc_alias = self._mk_pill("💻 ПК", self._edit_pc_alias)
+        tl.addWidget(self.btn_pc_alias)
+        self.btn_journal = self._mk_pill("📜 Журнал", self._open_journal)
+        tl.addWidget(self.btn_journal)
+        root.addWidget(top)
+
+        # 2. Рабочая область: 3 колонки (левая фикс, центр + правая через QSplitter)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+
+        # Левая панель
+        left_scroll = QScrollArea()
+        left_scroll.setFixedWidth(296)
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setStyleSheet(f"QScrollArea {{ background: #202023; border: none; border-right: 1px solid {BORDER_DEFAULT}; }}")
+        left_inner = QWidget()
+        left_inner.setStyleSheet("background: #202023;")
+        self.left_lay = QVBoxLayout(left_inner)
+        self.left_lay.setContentsMargins(8, 8, 8, 8)
+        self.left_lay.setSpacing(8)
+        self._build_left_cards()
+        self.left_lay.addStretch()
+        left_scroll.setWidget(left_inner)
+        body.addWidget(left_scroll)
+
+        # Сплиттер для Центра + Правой колонки (чтобы правая колонка тянулась!)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setStyleSheet("QSplitter::handle { background: #2d2d32; width: 4px; }")
+
+        # Центральная зона
+        center_w = QWidget()
+        center_w.setStyleSheet("background: #18181a;")
+        cl = QVBoxLayout(center_w)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+
+        # Многострочный тулбар-конструктор поиска и фильтров
+        qbar = QFrame()
+        qbar.setStyleSheet(f"QFrame {{ background: #1c1c20; border-bottom: 1px solid {BORDER_DEFAULT}; }}")
+        ql = QVBoxLayout(qbar)
+        ql.setContentsMargins(10, 6, 10, 6)
+        ql.setSpacing(5)
+
+        qrow1 = QHBoxLayout()
+        qrow1.setSpacing(6)
+        search_wrap = QWidget()
+        search_wrap.setFixedWidth(240)
+        swl = QHBoxLayout(search_wrap)
+        swl.setContentsMargins(0, 0, 0, 0)
+        swl.setSpacing(2)
+        self.inp_search = QLineEdit()
+        self.inp_search.setPlaceholderText("🔍 Текст или #хэштег...")
+        self.inp_search.setStyleSheet(
+            f"QLineEdit {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_DEFAULT}; border-radius: 5px; padding: 4px 8px; }}"
+        )
+        self.inp_search.textChanged.connect(self._on_search_changed)
+        self.btn_clear_search = QPushButton("✕")
+        self.btn_clear_search.setFixedSize(24, 24)
+        self.btn_clear_search.setVisible(False)
+        self.btn_clear_search.setStyleSheet("background: #3f3f46; color: #fff; border: none; border-radius: 4px;")
+        self.btn_clear_search.clicked.connect(self._clear_search)
+        swl.addWidget(self.inp_search)
+        swl.addWidget(self.btn_clear_search)
+        qrow1.addWidget(search_wrap)
+
+        self.btn_logic = self._mk_pill("Логика: И", self._toggle_tag_logic)
+        qrow1.addWidget(self.btn_logic)
+
+        self.chips_wrap = QWidget()
+        self.chips_flow = FlowLayout(self.chips_wrap, margin=0, spacing=5)
+        qrow1.addWidget(self.chips_wrap, 1)
+
+        qrow1.addWidget(self._mk_pill("💾 Сохранить", self._save_current_filter))
+        self.btn_reset_all = self._mk_pill("🧹 Сбросить все", self._reset_all_filters)
+        qrow1.addWidget(self.btn_reset_all)
+        ql.addLayout(qrow1)
+
+        self.hashtag_suggest_list = QListWidget()
+        self.hashtag_suggest_list.setMaximumHeight(110)
+        self.hashtag_suggest_list.setVisible(False)
+        self.hashtag_suggest_list.setStyleSheet(
+            f"QListWidget {{ background: #252529; color: {TEXT_PRIMARY}; border: 1px solid #3b82f6; border-radius: 5px; }}"
+        )
+        self.hashtag_suggest_list.itemClicked.connect(self._pick_hashtag_item)
+        ql.addWidget(self.hashtag_suggest_list)
+        cl.addWidget(qbar)
+
+        # Тулбар сортировки и видов
+        gtb = QFrame()
+        gtb.setStyleSheet(f"QFrame {{ background: #202022; border-bottom: 1px solid {BORDER_DEFAULT}; }}")
+        gtbl = QHBoxLayout(gtb)
+        gtbl.setContentsMargins(10, 5, 10, 5)
+        gtbl.setSpacing(6)
+
+        gtbl.addWidget(self._mk_pill("◀", lambda: self._step_file(-1)))
+        gtbl.addWidget(self._mk_pill("▶", lambda: self._step_file(1)))
+        self.lbl_count = QLabel("Найдено: 0")
+        self.lbl_count.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11.5px; border: none;")
+        gtbl.addWidget(self.lbl_count)
+        gtbl.addWidget(self._mk_pill("☑ Все", self._select_all_filtered))
+        self.btn_clear_sel = self._mk_pill("Снять", self._clear_multi_select)
+        self.btn_clear_sel.setVisible(False)
+        gtbl.addWidget(self.btn_clear_sel)
+
+        self.cb_sort_dir = StyledComboBox()
+        self.cb_sort_dir.addItem("↑ Возр.", "asc")
+        self.cb_sort_dir.addItem("↓ Убыв.", "desc")
+        self.cb_sort_dir.currentIndexChanged.connect(self._on_sort_changed)
+        gtbl.addWidget(self.cb_sort_dir)
+
+        self.cb_sort_by = StyledComboBox()
+        for val, lbl in [("status", "Статус"), ("type", "Тип файла"), ("name", "Имя"), ("date", "Дата"), ("rating", "Оценка ★"), ("size", "Размер")]:
+            self.cb_sort_by.addItem(lbl, val)
+        self.cb_sort_by.currentIndexChanged.connect(self._on_sort_changed)
+        gtbl.addWidget(self.cb_sort_by)
+
+        gtbl.addStretch()
+        self.btn_quick_prev = self._mk_pill("👁 F1", self._toggle_quick_preview)
+        gtbl.addWidget(self.btn_quick_prev)
+        gtbl.addWidget(self._mk_pill("⚙", self._open_qp_settings))
+        self.btn_view_grid = self._mk_pill("▦ Плитка", lambda: self._set_view_mode("grid"))
+        self.btn_view_table = self._mk_pill("☰ Таблица", lambda: self._set_view_mode("table"))
+        gtbl.addWidget(self.btn_view_grid)
+        gtbl.addWidget(self.btn_view_table)
+        cl.addWidget(gtb)
+
+        # Инфо-полоса режима («Просмотр и поиск» ↔ «Режим разбора»)
+        self.intake_strip = QFrame()
+        self.intake_strip.setStyleSheet("QFrame { background: #1c2229; border-bottom: 1px solid #2d3748; }")
+        isl = QHBoxLayout(self.intake_strip)
+        isl.setContentsMargins(12, 5, 12, 5)
+        self.lbl_intake = QLabel("🔍 Режим просмотра и поиска по БД • Перетащите файлы или папку сюда для разметки")
+        self.lbl_intake.setStyleSheet("color: #93c5fd; font-size: 11.5px; border: none;")
+        isl.addWidget(self.lbl_intake)
+        isl.addStretch()
+        self.btn_add_intake = self._mk_pill("+ Выбрать файлы на разбор...", self._pick_files_for_intake)
+        isl.addWidget(self.btn_add_intake)
+        self.btn_exit_intake = self._mk_pill("✖ Завершить разбор", self._exit_intake_mode)
+        self.btn_exit_intake.setVisible(False)
+        isl.addWidget(self.btn_exit_intake)
+        cl.addWidget(self.intake_strip)
+
+        # Область сетки / таблицы
+        self.grid_scroll = QScrollArea()
+        self.grid_scroll.setWidgetResizable(True)
+        self.grid_scroll.setStyleSheet("QScrollArea { background: #18181a; border: none; }")
+        self.grid_container = QWidget()
+        self.grid_container.setStyleSheet("background: #18181a;")
+        self.grid_flow = FlowLayout(self.grid_container, margin=12, spacing=10)
+        self.grid_scroll.setWidget(self.grid_container)
+
+        self.table_view = QTableWidget(0, 6)
+        self.table_view.setHorizontalHeaderLabels(["Имя", "Статус", "Размер", "Дата", "★", "#Хэштеги"])
+        self.table_view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table_view.setVisible(False)
+        self.table_view.setStyleSheet(f"QTableWidget {{ background: #18181a; color: {TEXT_PRIMARY}; gridline-color: #2d2d32; }}")
+        self.table_view.cellClicked.connect(self._on_table_cell_clicked)
+        self.table_view.cellDoubleClicked.connect(self._on_table_cell_dbl)
+
+        cl.addWidget(self.grid_scroll, 1)
+        cl.addWidget(self.table_view, 1)
+        self.splitter.addWidget(center_w)
+
+        # Правая панель (растягиваемая)
+        right_scroll = QScrollArea()
+        right_scroll.setMinimumWidth(390)
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setStyleSheet(f"QScrollArea {{ background: {BG_PANEL}; border: none; }}")
+        right_inner = QWidget()
+        right_inner.setStyleSheet(f"background: {BG_PANEL};")
+        self.right_lay = QVBoxLayout(right_inner)
+        self.right_lay.setContentsMargins(10, 10, 10, 10)
+        self.right_lay.setSpacing(8)
+        self._build_right_panel()
+        self.right_lay.addStretch()
+        right_scroll.setWidget(right_inner)
+        self.splitter.addWidget(right_scroll)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setSizes([820, 410])
+
+        body.addWidget(self.splitter, 1)
+        root.addLayout(body, 1)
+
+    def _mk_pill(self, text: str, slot) -> QPushButton:
+        b = QPushButton(text)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setStyleSheet(
+            "QPushButton { background: #333; color: #ddd; border: 1px solid #4b4b4b; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; }"
+            "QPushButton:hover { background: #404045; }"
+        )
+        b.clicked.connect(slot)
+        return b
+
+    def _mk_left_card(self, title: str, buttons: List[QPushButton]) -> Tuple[QFrame, QVBoxLayout]:
+        card = QFrame()
+        card.setStyleSheet(f"QFrame {{ background: {BG_PANEL}; border: 1px solid #35353a; border-radius: 8px; }}")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        hdr = QHBoxLayout()
+        lbl = QLabel(title.upper())
+        lbl.setStyleSheet("color: #3b82f6; font-size: 10.5px; font-weight: bold; border: none; background: transparent;")
+        hdr.addWidget(lbl)
+        hdr.addStretch()
+        for b in buttons:
+            hdr.addWidget(b)
+        lay.addLayout(hdr)
+        self.left_lay.addWidget(card)
+        return card, lay
+
+    def _build_left_cards(self) -> None:
+        # 1. База знаний (.mkdb)
+        b_open = self._mk_pill("+ 📂", self._open_existing_db)
+        b_new = self._mk_pill("+ Новая", self._create_new_db)
+        b_ed = self._mk_pill("✎ БД", self._open_db_editor)
+        _, l_db = self._mk_left_card("База знаний (.mkdb)", [b_open, b_new, b_ed])
+        self.cb_db = StyledComboBox()
+        self.cb_db.currentIndexChanged.connect(self._on_db_combo_changed)
+        l_db.addWidget(self.cb_db)
+
+        # 2. Где искать файлы из БД
+        b_scan = self._mk_pill("🔍", self._scan_db_locations)
+        b_relink = self._mk_pill("🔗 👻", self._scan_and_relink)
+        b_add_dir = self._mk_pill("+ 📁", self._add_scope_folder)
+        _, l_sc = self._mk_left_card("Где искать файлы из БД", [b_scan, b_relink, b_add_dir])
+        self.roots_lay = QVBoxLayout()
+        self.roots_lay.setSpacing(3)
+        l_sc.addLayout(self.roots_lay)
+
+        # 3. Статусы
+        self.btn_toggle_statuses = self._mk_pill("Скрыть все 🚫", self._toggle_all_statuses)
+        _, l_st = self._mk_left_card("Статус разбора", [self.btn_toggle_statuses])
+        self.statuses_lay = QVBoxLayout()
+        self.statuses_lay.setSpacing(3)
+        l_st.addLayout(self.statuses_lay)
+
+        # 4. Оценка ★
+        _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_pill("Сброс", self._reset_rating_filter)])
+        rrow = QHBoxLayout()
+        self.cb_rating_op = StyledComboBox()
+        for op, sym in [("=", "="), (">=", "≥"), ("<=", "≤"), (">", ">"), ("<", "<")]:
+            self.cb_rating_op.addItem(sym, op)
+        self.cb_rating_op.currentIndexChanged.connect(self._on_rating_op_changed)
+        rrow.addWidget(self.cb_rating_op)
+        self.filter_star_btns: List[QPushButton] = []
+        for n in range(1, 6):
+            sb = QPushButton("★")
+            sb.setFixedSize(24, 24)
+            sb.setStyleSheet("background: transparent; border: none; font-size: 16px; color: #555;")
+            sb.clicked.connect(lambda _=False, num=n: self._set_rating_star_filter(num))
+            self.filter_star_btns.append(sb)
+            rrow.addWidget(sb)
+        self.btn_no_rating = self._mk_pill("Без ★", self._toggle_no_rating)
+        rrow.addWidget(self.btn_no_rating)
+        l_rt.addLayout(rrow)
+
+        # 5. Фильтр по дате (3 типа дат + Сегодня/Вчера + От—До)
+        _, l_dt = self._mk_left_card(
+            "Фильтр по дате",
+            [
+                self._mk_pill("Сегодня", lambda: self._set_quick_day(0)),
+                self._mk_pill("Вчера", lambda: self._set_quick_day(1)),
+                self._mk_pill("Все", self._reset_date_filter),
+            ],
+        )
+        self.cb_date_field = StyledComboBox()
+        self.cb_date_field.addItem("📅 Дата события (ручная)", "event")
+        self.cb_date_field.addItem("📥 Дата добавления в БД", "added")
+        self.cb_date_field.addItem("🕒 Дата файла (EXIF/mtime)", "file")
+        self.cb_date_field.currentIndexChanged.connect(self._on_date_field_changed)
+        l_dt.addWidget(self.cb_date_field)
+
+        d_row = QHBoxLayout()
+        self.cb_year = StyledComboBox()
+        self.cb_month = StyledComboBox()
+        self.cb_day = StyledComboBox()
+        self.cb_year.currentIndexChanged.connect(self._on_year_changed)
+        self.cb_month.currentIndexChanged.connect(self._on_month_changed)
+        self.cb_day.currentIndexChanged.connect(self._on_day_changed)
+        d_row.addWidget(self.cb_year)
+        d_row.addWidget(self.cb_month)
+        d_row.addWidget(self.cb_day)
+        l_dt.addLayout(d_row)
+
+        rng_row = QHBoxLayout()
+        self.inp_date_from = QLineEdit()
+        self.inp_date_from.setPlaceholderText("От ГГГГ-ММ-ДД")
+        self.inp_date_to = QLineEdit()
+        self.inp_date_to.setPlaceholderText("До ГГГГ-ММ-ДД")
+        self.inp_date_from.editingFinished.connect(self._on_date_range_changed)
+        self.inp_date_to.editingFinished.connect(self._on_date_range_changed)
+        rng_row.addWidget(self.inp_date_from)
+        rng_row.addWidget(self.inp_date_to)
+        l_dt.addLayout(rng_row)
+
+        # 6. Пользовательские фильтры
+        _, l_sf = self._mk_left_card("Пользовательские фильтры", [])
+        self.saved_filters_wrap = QWidget()
+        self.saved_filters_flow = FlowLayout(self.saved_filters_wrap, margin=0, spacing=5)
+        l_sf.addWidget(self.saved_filters_wrap)
+
+    def _build_right_panel(self) -> None:
+        # Карточка инспектора
+        self.inspector_card = QFrame()
+        self.inspector_card.setStyleSheet(f"QFrame {{ background: #202023; border: 1px solid {BORDER_DEFAULT}; border-radius: 6px; }}")
+        il = QVBoxLayout(self.inspector_card)
+        il.setContentsMargins(8, 8, 8, 8)
+        il.setSpacing(6)
+
+        self.lbl_prev_img = QLabel()
+        self.lbl_prev_img.setFixedHeight(130)
+        self.lbl_prev_img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_prev_img.setStyleSheet("background: #111; border-radius: 5px; border: none;")
+        il.addWidget(self.lbl_prev_img)
+
+        self.lbl_insp_name = QLabel("Выберите файл")
+        self.lbl_insp_name.setWordWrap(True)
+        self.lbl_insp_name.setStyleSheet("font-weight: bold; font-size: 12.5px; color: #fff; border: none;")
+        il.addWidget(self.lbl_insp_name)
+
+        self.lbl_insp_meta = QLabel("")
+        self.lbl_insp_meta.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px; border: none;")
+        il.addWidget(self.lbl_insp_meta)
+
+        # Звёзды + действия
+        act_row = QHBoxLayout()
+        self.insp_star_btns: List[QPushButton] = []
+        for n in range(1, 6):
+            sb = QPushButton("★")
+            sb.setFixedSize(24, 24)
+            sb.setStyleSheet("background: transparent; border: none; font-size: 18px; color: #555;")
+            sb.clicked.connect(lambda _=False, num=n: self._set_target_rating(num))
+            self.insp_star_btns.append(sb)
+            act_row.addWidget(sb)
+        act_row.addWidget(self._mk_pill("×", lambda: self._set_target_rating(0)))
+        act_row.addStretch()
+        self.btn_copy_file = self._mk_pill("📋", self._copy_active_file)
+        self.btn_reveal_file = self._mk_pill("📂", self._reveal_active_file)
+        self.btn_skip_file = self._mk_pill("Пропустить", self._exclude_active_file)
+        self.btn_del_from_db = self._mk_pill("🗑 Из БД", self._delete_active_from_db)
+        self.btn_del_from_db.setStyleSheet("background: #451a1a; color: #fca5a5; border: 1px solid #7f1d1d; border-radius: 4px; padding: 3px 7px; font-size: 11px;")
+        for b in (self.btn_copy_file, self.btn_reveal_file, self.btn_skip_file, self.btn_del_from_db):
+            act_row.addWidget(b)
+        il.addLayout(act_row)
+
+        # Каскадная дата события + кнопка "Из файла"
+        dt_box = QHBoxLayout()
+        dt_box.addWidget(QLabel("📅"))
+        self.cb_ev_year = StyledComboBox()
+        self.cb_ev_month = StyledComboBox()
+        self.cb_ev_day = StyledComboBox()
+        self.cb_ev_year.currentIndexChanged.connect(self._on_ev_year_changed)
+        self.cb_ev_month.currentIndexChanged.connect(self._on_ev_month_changed)
+        self.cb_ev_day.currentIndexChanged.connect(self._on_ev_day_changed)
+        dt_box.addWidget(self.cb_ev_year)
+        dt_box.addWidget(self.cb_ev_month)
+        dt_box.addWidget(self.cb_ev_day)
+        dt_box.addWidget(self._mk_pill("📄 Из файла", self._copy_date_from_file_btn))
+        dt_box.addWidget(self._mk_pill("×", self._clear_target_date))
+        il.addLayout(dt_box)
+
+        self.desc_edit = DescTextEdit()
+        self.desc_edit.hashtag_clicked.connect(self._toggle_search_hashtag)
+        self.desc_edit.editing_committed.connect(self._save_active_description)
+        il.addWidget(self.desc_edit)
+        self.right_lay.addWidget(self.inspector_card)
+
+        # Блок тегов (2 главных режима: Фильтр | Назначение)
+        tag_box = QFrame()
+        tag_box.setStyleSheet(f"QFrame {{ background: #202023; border: 1px solid {BORDER_DEFAULT}; border-radius: 6px; }}")
+        tl = QVBoxLayout(tag_box)
+        tl.setContentsMargins(8, 8, 8, 8)
+        tl.setSpacing(6)
+
+        hdr_t = QHBoxLayout()
+        lbl_at = QLabel("НАЗНАЧЕННЫЕ ТЕГИ")
+        lbl_at.setStyleSheet("color: #3b82f6; font-size: 10.5px; font-weight: bold; border: none;")
+        hdr_t.addWidget(lbl_at)
+        hdr_t.addStretch()
+        self.btn_collapse_all_groups = self._mk_pill("⊟ Свернуть все", self._toggle_all_groups)
+        hdr_t.addWidget(self.btn_collapse_all_groups)
+        tl.addLayout(hdr_t)
+
+        self.assigned_wrap = QWidget()
+        self.assigned_flow = FlowLayout(self.assigned_wrap, margin=0, spacing=4)
+        tl.addWidget(self.assigned_wrap)
+
+        self.lbl_rec_title = QLabel("✨ Рекомендуемые:")
+        self.lbl_rec_title.setStyleSheet("color: #93c5fd; font-size: 11px; border: none;")
+        self.rec_wrap = QWidget()
+        self.rec_flow = FlowLayout(self.rec_wrap, margin=0, spacing=4)
+        tl.addWidget(self.lbl_rec_title)
+        tl.addWidget(self.rec_wrap)
+
+        mode_row = QHBoxLayout()
+        self.btn_mode_filter = self._mk_pill("🔍 Фильтр", lambda: self._set_tag_mode("filter"))
+        self.btn_mode_assign = self._mk_pill("📌 Назначение", lambda: self._set_tag_mode("assign"))
+        mode_row.addWidget(self.btn_mode_filter, 1)
+        mode_row.addWidget(self.btn_mode_assign, 1)
+        tl.addLayout(mode_row)
+
+        self.submode_row_w = QWidget()
+        sm_l = QHBoxLayout(self.submode_row_w)
+        sm_l.setContentsMargins(0, 0, 0, 0)
+        self.btn_sub_normal = self._mk_pill("Назначение", lambda: self._set_assign_submode("normal"))
+        self.btn_sub_edit = self._mk_pill("✏️ Редактировать", lambda: self._set_assign_submode("edit"))
+        self.btn_sub_delete = self._mk_pill("🗑 Удаление", lambda: self._set_assign_submode("delete"))
+        for b in (self.btn_sub_normal, self.btn_sub_edit, self.btn_sub_delete):
+            sm_l.addWidget(b, 1)
+        tl.addWidget(self.submode_row_w)
+
+        self.btn_new_group = self._mk_pill("+ Новая группа тегов", lambda: self._open_entity_builder("group", None))
+        tl.addWidget(self.btn_new_group)
+
+        self.groups_lay = QVBoxLayout()
+        self.groups_lay.setSpacing(6)
+        tl.addLayout(self.groups_lay)
+        self.right_lay.addWidget(tag_box)
+
+    def _bind_shortcuts(self) -> None:
+        QShortcut(QKeySequence("F1"), self, activated=self._toggle_quick_preview)
+        QShortcut(QKeySequence("Ctrl+A"), self, activated=self._shortcut_select_all)
+        QShortcut(QKeySequence("Left"), self, activated=lambda: self._step_file_if_no_input(-1))
+        QShortcut(QKeySequence("Right"), self, activated=lambda: self._step_file_if_no_input(1))
+        for n in range(6):
+            QShortcut(QKeySequence(str(n)), self, activated=lambda num=n: self._shortcut_rating(num))
+
+    def _focus_in_text_input(self) -> bool:
+        fw = QApplication.focusWidget()
+        return isinstance(fw, (QLineEdit, DescTextEdit))
+
+    def _shortcut_select_all(self) -> None:
+        if not self._focus_in_text_input():
+            self._select_all_filtered()
+
+    def _step_file_if_no_input(self, delta: int) -> None:
+        if not self._focus_in_text_input():
+            self._step_file(delta)
+
+    def _shortcut_rating(self, rating: int) -> None:
+        if not self._focus_in_text_input():
+            self._set_target_rating(rating)
+
+    # ── Drag & Drop ──────────────────────────────────────────────────────────
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        urls = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        if not urls:
+            return
+        mkdbs = [p for p in urls if p.lower().endswith(".mkdb")]
+        if mkdbs:
+            self._open_db(mkdbs[0])
+            return
+        self._start_intake_paths(urls)
+
+    def _pick_files_for_intake(self) -> None:
+        files, _ = QFileDialog.getOpenFileNames(self, "Выберите файлы для разметки", "", "Все файлы (*.*)")
+        if files:
+            self._start_intake_paths(files)
+
+    def _start_intake_paths(self, paths: List[str]) -> None:
+        w = KBIntakeWorker(paths, self)
+        w.finished_items.connect(self._on_intake_finished)
+        w.finished.connect(lambda: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _on_intake_finished(self, items: List[Dict[str, Any]], offline_cnt: int) -> None:
+        if not items:
+            return
+        if offline_cnt > 0:
+            DarkConfirmDialog(
+                "Облачные файлы (OFFLINE)",
+                f"Обнаружено {offline_cnt} файлов со статусом «только в облаке». Для них не вычислялся MD5, чтобы не запускать фоновое скачивание.",
+                ok_text="Понятно",
+                parent=self,
+            ).exec()
+
+        by_md5 = {f["md5"]: f for f in self.files_cache if f.get("md5")}
+        intake_list = []
+        for it in items:
+            matched = by_md5.get(it["md5"]) if it.get("md5") else None
+            if matched:
+                intake_list.append(matched)
+            else:
+                it.setdefault("uuid", "")
+                it.setdefault("rating", 0)
+                it.setdefault("event_year", "")
+                it.setdefault("event_month", "")
+                it.setdefault("event_day", "")
+                it.setdefault("description", "")
+                it.setdefault("tags", [])
+                it.setdefault("status", "active")
+                it.setdefault("added_at", datetime.now().strftime("%Y-%m-%d"))
+                intake_list.append(it)
+        self.intake_items = intake_list
+        self.active_file_uuid = intake_list[0].get("uuid") or intake_list[0].get("full_path")
+        self.multi_select.clear()
+        self._refresh_all_ui()
+
+    def _exit_intake_mode(self) -> None:
+        if self.intake_items is None:
+            return
+        unmarked = [
+            f for f in self.intake_items
+            if not f.get("uuid") and not f.get("tags") and not f.get("rating") and not f.get("description") and not f.get("event_year")
+        ]
+        if unmarked:
+            dlg = DarkConfirmDialog(
+                "Остались неразмечённые файлы",
+                f"Неразмечённых файлов: {len(unmarked)}. Они не записаны в базу данных и не попадут в режим поиска.\n\nВыйти из режима разбора?",
+                ok_text="Выйти в режим поиска",
+                danger=True,
+                parent=self,
+            )
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+        self.intake_items = None
+        self._reload_from_db()
+
+    # ── Filtering & Sorting ──────────────────────────────────────────────────
+    def _file_id(self, f: Dict[str, Any]) -> str:
+        return f.get("uuid") or f.get("full_path", "")
+
+    def _get_file_status(self, f: Dict[str, Any]) -> str:
+        if f.get("status") == "missing":
+            return "not_found"
+        if f.get("tags"):
+            return "found"
+        return "untagged"
+
+    def _get_date_parts(self, f: Dict[str, Any]) -> tuple:
+        if self.date_field == "added":
+            raw = (f.get("added_at") or "")[:10]
+            p = raw.split("-")
+            return (p[0] if len(p) > 0 else "", p[1] if len(p) > 1 else "", p[2] if len(p) > 2 else "")
+        if self.date_field == "file":
+            raw = (f.get("media_taken_at") or f.get("file_modified_at") or "")[:10]
+            p = raw.split("-")
+            return (p[0] if len(p) > 0 else "", p[1] if len(p) > 1 else "", p[2] if len(p) > 2 else "")
+        return (f.get("event_year", ""), f.get("event_month", ""), f.get("event_day", ""))
+
+    def _get_filtered_files(self, skip_tags: bool = False) -> List[Dict[str, Any]]:
+        if self.intake_items is not None:
+            return list(self.intake_items)
+        out = []
+        for f in self.files_cache:
+            if self.filter_mode == "types":
+                if f.get("mime_type", "other") not in self.active_types:
+                    continue
+            else:
+                if f.get("ext", "") not in self.active_exts:
+                    continue
+            if self._get_file_status(f) not in self.visible_statuses:
+                continue
+
+            dy, dm, dd = self._get_date_parts(f)
+            if self.year_filter != "all" and dy != self.year_filter:
+                continue
+            if self.month_filter != "all" and dm != self.month_filter:
+                continue
+            if self.day_filter != "all" and dd != self.day_filter:
+                continue
+            if self.date_from or self.date_to:
+                if not dy:
+                    continue
+                f_start = f"{dy}-{dm or '01'}-{dd or '01'}"
+                f_end = f"{dy}-{dm or '12'}-{dd or '31'}"
+                if self.date_from and f_end < self.date_from:
+                    continue
+                if self.date_to and f_start > self.date_to:
+                    continue
+
+            r = int(f.get("rating", 0) or 0)
+            if self.no_rating_only:
+                if r != 0:
+                    continue
+            elif self.rating_star > 0:
+                if r == 0:
+                    continue
+                if self.rating_op == "=" and r != self.rating_star:
+                    continue
+                if self.rating_op == ">=" and r < self.rating_star:
+                    continue
+                if self.rating_op == "<=" and r > self.rating_star:
+                    continue
+                if self.rating_op == ">" and r <= self.rating_star:
+                    continue
+                if self.rating_op == "<" and r >= self.rating_star:
+                    continue
+
+            if self.search_text.strip():
+                terms = [t.lower() for t in self.search_text.strip().split() if t]
+                tn = " ".join((self.tags_map.get(tid, {}).get("name", "")).lower() for tid in f.get("tags", []))
+                hay = f"{f.get('file_name', '').lower()} {f.get('description', '').lower()} {tn}"
+                if any(term not in hay for term in terms):
+                    continue
+
+            if not skip_tags:
+                ftags = set(f.get("tags", []))
+                if any(tid in ftags for tid in self.negated_tags):
+                    continue
+                fhtags = {h.lower() for h in extract_hashtags(f.get("description", ""))}
+                if any(nh.lower() in fhtags for nh in self.negated_hashtags):
+                    continue
+                checks = [tid in ftags for tid in self.selected_tags] + [h.lower() in fhtags for h in self.selected_hashtags]
+                if checks:
+                    if self.tag_logic == "AND" and not all(checks):
+                        continue
+                    if self.tag_logic == "OR" and not any(checks):
+                        continue
+            out.append(f)
+
+        st_order = {"untagged": 0, "found": 1, "not_found": 2}
+        rev = self.sort_dir == "desc"
+        if self.sort_by == "status":
+            out.sort(key=lambda x: st_order.get(self._get_file_status(x), 9), reverse=rev)
+        elif self.sort_by == "type":
+            out.sort(key=lambda x: (x.get("mime_type", ""), x.get("file_name", "")), reverse=rev)
+        elif self.sort_by == "name":
+            out.sort(key=lambda x: x.get("file_name", "").lower(), reverse=rev)
+        elif self.sort_by == "rating":
+            out.sort(key=lambda x: int(x.get("rating", 0) or 0), reverse=rev)
+        elif self.sort_by == "size":
+            out.sort(key=lambda x: int(x.get("size", 0) or 0), reverse=rev)
+        elif self.sort_by == "date":
+            out.sort(key=lambda x: "".join(self._get_date_parts(x)), reverse=rev)
+        return out
+
+    # ── Refresh UI ───────────────────────────────────────────────────────────
+    def _refresh_all_ui(self) -> None:
+        self._refresh_top_bar()
+        self._refresh_query_bar()
+        self._refresh_left_panel()
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _refresh_top_bar(self) -> None:
+        all_on = self.filter_mode == "types" and len(self.active_types) == 4
+        self.btn_type_all.setStyleSheet(self._pill_qss(all_on))
+        for k, b in self.type_btns.items():
+            b.setStyleSheet(self._pill_qss(self.filter_mode == "types" and k in self.active_types))
+        self.btn_exts.setStyleSheet(self._pill_qss(self.filter_mode == "exts"))
+        if self.db:
+            pc = self.db.get_pc_info()
+            self.btn_pc_alias.setText(f"💻 {pc['pc_alias']}")
+
+    def _pill_qss(self, active: bool) -> str:
+        if active:
+            return "QPushButton { background: #2563eb; color: #fff; border: 1px solid #3b82f6; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; font-weight: bold; }"
+        return "QPushButton { background: #333; color: #ddd; border: 1px solid #4b4b4b; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; } QPushButton:hover { background: #404045; }"
+
+    def _clear_layout(self, lay) -> None:
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+            elif it.layout():
+                self._clear_layout(it.layout())
+
+    def _refresh_query_bar(self) -> None:
+        self._clear_layout(self.chips_flow)
+        self.btn_logic.setText(f"Логика: {'И' if self.tag_logic == 'AND' else 'ИЛИ'}")
+        self.btn_clear_search.setVisible(bool(self.search_text))
+
+        for tid in self.selected_tags:
+            t = self.tags_map.get(tid)
+            if not t:
+                continue
+            c = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), prefix="")
+            c.left_clicked.connect(lambda _t, x=tid: self._remove_query_tag(x))
+            c.right_clicked.connect(self._toggle_negate_tag)
+            self.chips_flow.addWidget(c)
+
+        for tid in self.negated_tags:
+            t = self.tags_map.get(tid)
+            if not t:
+                continue
+            c = TagChipWidget(tid, t["name"], "", "", prefix="НЕ ", negated=True)
+            c.left_clicked.connect(lambda _t, x=tid: self._remove_query_tag(x))
+            c.right_clicked.connect(self._toggle_negate_tag)
+            self.chips_flow.addWidget(c)
+
+        for h in self.selected_hashtags:
+            b = self._mk_pill(f"{h} ×", lambda _=False, ht=h: self._remove_query_hashtag(ht))
+            b.setStyleSheet("background: transparent; color: #93c5fd; border: 1px solid #60a5fa; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+            self.chips_flow.addWidget(b)
+
+        for h in self.negated_hashtags:
+            b = self._mk_pill(f"НЕ {h} ×", lambda _=False, ht=h: self._remove_query_hashtag(ht))
+            b.setStyleSheet("background: rgba(185,28,28,70); color: #fecaca; border: 1.5px solid #ef4444; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+            self.chips_flow.addWidget(b)
+
+        if self.no_rating_only:
+            self.chips_flow.addWidget(self._mk_pill("Без ★ ×", self._reset_rating_filter))
+        elif self.rating_star > 0:
+            self.chips_flow.addWidget(self._mk_pill(f"{self.rating_op} {self.rating_star}★ ×", self._reset_rating_filter))
+
+        if self.year_filter != "all" or self.date_from or self.date_to:
+            pref = {"added": "📥 В БД:", "file": "🕒 Файл:", "event": "📅"}.get(self.date_field, "📅")
+            lbl = f"{self.date_from or '...'}..{self.date_to or '...'}" if (self.date_from or self.date_to) else f"{self.year_filter}"
+            self.chips_flow.addWidget(self._mk_pill(f"{pref} {lbl} ×", self._reset_date_filter))
+
+    def _refresh_left_panel(self) -> None:
+        if not self.db:
+            return
+        self.cb_db.blockSignals(True)
+        self.cb_db.clear()
+        for p in self.known_dbs:
+            name = os.path.basename(p)
+            self.cb_db.addItem(f"🗄 {name}", p)
+        idx = self.cb_db.findData(self.db.db_path)
+        if idx >= 0:
+            self.cb_db.setCurrentIndex(idx)
+        self.cb_db.blockSignals(False)
+
+        # Папки поиска
+        self._clear_layout(self.roots_lay)
+        pc = self.db.get_pc_info()
+        for r in pc["roots"]:
+            row = QHBoxLayout()
+            lbl = QLabel(middle_elide(r, 28))
+            lbl.setToolTip(r)
+            lbl.setStyleSheet("color: #ddd; font-size: 11.5px; border: none;")
+            b_del = QPushButton("×")
+            b_del.setFixedSize(18, 18)
+            b_del.setStyleSheet("background: transparent; color: #9ca3af; border: none;")
+            b_del.clicked.connect(lambda _=False, rp=r: self._remove_scope_folder(rp))
+            row.addWidget(lbl, 1)
+            row.addWidget(b_del)
+            self.roots_lay.addLayout(row)
+        if not pc["roots"]:
+            lbl_e = QLabel("Папки поиска не заданы")
+            lbl_e.setStyleSheet("color: #666; font-size: 11px; border: none;")
+            self.roots_lay.addWidget(lbl_e)
+
+        # Статусы
+        self._clear_layout(self.statuses_lay)
+        cnts = {"found": 0, "not_found": 0, "untagged": 0}
+        for f in self.files_cache:
+            cnts[self._get_file_status(f)] += 1
+        for k, title in [("found", "🟢 Найден (в БД + на ПК)"), ("not_found", "👻 Не найден (только в БД)"), ("untagged", "🟡 Без тегов (в БД)")]:
+            row = QHBoxLayout()
+            on = k in self.visible_statuses
+            eye = QPushButton("👁" if on else "🚫")
+            eye.setFixedSize(24, 22)
+            eye.setStyleSheet(self._pill_qss(on))
+            eye.clicked.connect(lambda _=False, sk=k: self._toggle_status_eye(sk))
+            lbl = QPushButton(f"{title} ({cnts[k]})")
+            lbl.setStyleSheet("text-align: left; background: transparent; color: #ddd; border: none; font-size: 11.5px;")
+            lbl.clicked.connect(lambda _=False, sk=k: self._solo_status(sk))
+            row.addWidget(eye)
+            row.addWidget(lbl, 1)
+            self.statuses_lay.addLayout(row)
+        self.btn_toggle_statuses.setText("Скрыть все 🚫" if len(self.visible_statuses) == 3 else "Все 👁")
+
+        # Звёзды
+        for i, sb in enumerate(self.filter_star_btns, 1):
+            lit = not self.no_rating_only and self.rating_star >= i
+            sb.setStyleSheet(f"background: transparent; border: none; font-size: 16px; color: {'#f59e0b' if lit else '#555'};")
+        self.btn_no_rating.setStyleSheet(self._pill_qss(self.no_rating_only))
+
+        # Каскад дат
+        years = sorted({self._get_date_parts(f)[0] for f in self.files_cache if self._get_date_parts(f)[0]}, reverse=True)
+        self.cb_year.blockSignals(True)
+        self.cb_year.clear()
+        self.cb_year.addItem("Год: все", "all")
+        for y in years:
+            self.cb_year.addItem(y, y)
+        yi = self.cb_year.findData(self.year_filter)
+        self.cb_year.setCurrentIndex(yi if yi >= 0 else 0)
+        self.cb_year.blockSignals(False)
+
+        months_base = [f for f in self.files_cache if self.year_filter == "all" or self._get_date_parts(f)[0] == self.year_filter]
+        months = sorted({self._get_date_parts(f)[1] for f in months_base if self._get_date_parts(f)[1]})
+        self.cb_month.blockSignals(True)
+        self.cb_month.clear()
+        self.cb_month.addItem("Месяц: все", "all")
+        for m in months:
+            self.cb_month.addItem(MONTH_NAMES.get(m, m), m)
+        mi = self.cb_month.findData(self.month_filter)
+        self.cb_month.setCurrentIndex(mi if mi >= 0 else 0)
+        self.cb_month.blockSignals(False)
+
+        days_base = [f for f in months_base if self.month_filter == "all" or self._get_date_parts(f)[1] == self.month_filter]
+        days = sorted({self._get_date_parts(f)[2] for f in days_base if self._get_date_parts(f)[2]})
+        self.cb_day.blockSignals(True)
+        self.cb_day.clear()
+        self.cb_day.addItem("День: все", "all")
+        for d in days:
+            self.cb_day.addItem(d, d)
+        di = self.cb_day.findData(self.day_filter)
+        self.cb_day.setCurrentIndex(di if di >= 0 else 0)
+        self.cb_day.blockSignals(False)
+
+        # Сохранённые фильтры
+        self._clear_layout(self.saved_filters_flow)
+        sfs = self.db.get_saved_filters()
+        if not sfs:
+            lbl_ns = QLabel("Нет сохранённых фильтров")
+            lbl_ns.setStyleSheet("color: #666; font-size: 11px; border: none;")
+            self.saved_filters_flow.addWidget(lbl_ns)
+        for sf in sfs:
+            row_w = QFrame()
+            row_w.setStyleSheet("QFrame { background: #2b3240; border: 1px solid #3b82f6; border-radius: 10px; }")
+            rl = QHBoxLayout(row_w)
+            rl.setContentsMargins(6, 2, 4, 2)
+            rl.setSpacing(3)
+            b_ap = QPushButton(f"🔖 {sf['name']}")
+            b_ap.setStyleSheet("background: transparent; color: #dbeafe; border: none; font-size: 11px;")
+            b_ap.clicked.connect(lambda _=False, q=sf["query"]: self._apply_saved_filter(q))
+            b_rm = QPushButton("×")
+            b_rm.setStyleSheet("background: transparent; color: #93c5fd; border: none; font-size: 11px;")
+            b_rm.clicked.connect(lambda _=False, sid=sf["uuid"]: self._delete_saved_filter(sid))
+            rl.addWidget(b_ap)
+            rl.addWidget(b_rm)
+            self.saved_filters_flow.addWidget(row_w)
+
+    def _refresh_grid(self) -> None:
+        in_intake = self.intake_items is not None
+        self.btn_add_intake.setVisible(not in_intake)
+        self.btn_exit_intake.setVisible(in_intake)
+        if in_intake:
+            self.intake_strip.setStyleSheet("QFrame { background: rgba(22,163,74,45); border-bottom: 1px solid #22c55e; }")
+            self.lbl_intake.setText(f"📥 Режим разбора: показаны только добавленные файлы ({len(self.intake_items)})")
+        else:
+            self.intake_strip.setStyleSheet("QFrame { background: #1c2229; border-bottom: 1px solid #2d3748; }")
+            self.lbl_intake.setText("🔍 Режим просмотра и поиска по БД • Перетащите файлы или папку сюда для разметки")
+
+        files = self._get_filtered_files()
+        total_bytes = sum(int(f.get("size", 0) or 0) for f in files)
+        self.lbl_count.setText(f"Найдено: {len(files)} ({format_size_short(total_bytes)})")
+        self.btn_clear_sel.setVisible(len(self.multi_select) > 0)
+        self.btn_quick_prev.setStyleSheet(self._pill_qss(self.quick_preview_on))
+        self.btn_view_grid.setStyleSheet(self._pill_qss(self.view_mode == "grid"))
+        self.btn_view_table.setStyleSheet(self._pill_qss(self.view_mode == "table"))
+
+        self.grid_scroll.setVisible(self.view_mode == "grid")
+        self.table_view.setVisible(self.view_mode == "table")
+
+        if self.view_mode == "table":
+            self.table_view.setRowCount(len(files))
+            for r, f in enumerate(files):
+                fid = self._file_id(f)
+                self.table_view.setItem(r, 0, QTableWidgetItem(f.get("file_name", "")))
+                st = self._get_file_status(f)
+                st_txt = "🟢 Найден" if st == "found" else ("👻 Не найден" if st == "not_found" else "🟡 Без тегов")
+                self.table_view.setItem(r, 1, QTableWidgetItem(st_txt))
+                self.table_view.setItem(r, 2, QTableWidgetItem(format_size_short(int(f.get("size", 0)))))
+                ev = "-".join(p for p in [f.get("event_year", ""), f.get("event_month", ""), f.get("event_day", "")] if p)
+                self.table_view.setItem(r, 3, QTableWidgetItem(ev or "—"))
+                rt = int(f.get("rating", 0) or 0)
+                self.table_view.setItem(r, 4, QTableWidgetItem("★" * rt if rt else "—"))
+                self.table_view.setItem(r, 5, QTableWidgetItem(" ".join(extract_hashtags(f.get("description", "")))))
+                self.table_view.item(r, 0).setData(Qt.ItemDataRole.UserRole, fid)
+            return
+
+        self._clear_layout(self.grid_flow)
+        if not files:
+            lbl = QLabel("По выбранным фильтрам файлов нет.")
+            lbl.setStyleSheet("color: #888; padding: 20px; border: none;")
+            self.grid_flow.addWidget(lbl)
+            return
+
+        for f in files:
+            fid = self._file_id(f)
+            card = KBFileCardWidget(
+                f, self.tags_map,
+                is_active=(fid == self.active_file_uuid),
+                is_checked=(fid in self.multi_select),
+                in_intake_mode=in_intake,
+            )
+            card.clicked.connect(self._on_card_clicked)
+            card.double_clicked.connect(self._open_file_external)
+            card.check_toggled.connect(self._toggle_card_check)
+            card.context_requested.connect(self._open_card_context_menu)
+            card.exclude_requested.connect(self._exclude_file)
+            card.overflow_clicked.connect(self._open_tags_popover)
+            card.hover_entered.connect(self._on_card_hover)
+            card.hover_left.connect(self.quick_popup.hide)
+            self.grid_flow.addWidget(card)
+
+    def _get_target_files(self) -> List[Dict[str, Any]]:
+        pool = self.intake_items if self.intake_items is not None else self.files_cache
+        if len(self.multi_select) >= 2:
+            return [f for f in pool if self._file_id(f) in self.multi_select]
+        for f in pool:
+            if self._file_id(f) == self.active_file_uuid:
+                return [f]
+        filtered = self._get_filtered_files()
+        return [filtered[0]] if filtered else []
+
+    def _refresh_right_panel(self) -> None:
+        targets = self._get_target_files()
+        is_multi = len(targets) >= 2
+        active = targets[0] if targets else None
+
+        self.lbl_prev_img.setVisible(not is_multi and active is not None)
+        self.desc_edit.setVisible(not is_multi and active is not None)
+        self.btn_copy_file.setVisible(not is_multi and active is not None)
+        self.btn_reveal_file.setVisible(not is_multi and active is not None)
+        self.btn_skip_file.setVisible(not is_multi and active is not None)
+        self.btn_del_from_db.setVisible(not is_multi and active is not None and bool(active.get("uuid")))
+
+        if is_multi:
+            self.lbl_insp_name.setText(f"Выбрано файлов: {len(targets)}")
+            self.lbl_insp_meta.setText("Оценка, дата и теги ниже применяются ко всей группе")
+            for sb in self.insp_star_btns:
+                sb.setStyleSheet("background: transparent; border: none; font-size: 18px; color: #555;")
+        elif active:
+            if active.get("thumbnail_blob"):
+                pm = QPixmap()
+                pm.loadFromData(active["thumbnail_blob"])
+                self.lbl_prev_img.setPixmap(pm.scaled(340, 126, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            else:
+                self.lbl_prev_img.clear()
+                self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
+            self.lbl_insp_name.setText(active.get("file_name", ""))
+            res = f"{active['width']}×{active['height']}" if active.get("width") else "—"
+            self.lbl_insp_meta.setText(f"{format_size_short(int(active.get('size', 0)))}  •  {res}  •  ПК: {active.get('last_seen_pc', '')}")
+            r = int(active.get("rating", 0) or 0)
+            for i, sb in enumerate(self.insp_star_btns, 1):
+                sb.setStyleSheet(f"background: transparent; border: none; font-size: 18px; color: {'#f59e0b' if i <= r else '#555'};")
+            if not self.desc_edit.hasFocus():
+                self.desc_edit.blockSignals(True)
+                self.desc_edit.setPlainText(active.get("description", ""))
+                self.desc_edit.blockSignals(False)
+        else:
+            self.lbl_insp_name.setText("Выберите файл")
+            self.lbl_insp_meta.setText("")
+
+        # Каскадная дата события справа
+        self._populate_event_date_combos(active if not is_multi else None)
+
+        # Назначенные теги
+        self._clear_layout(self.assigned_flow)
+        assigned_ids: Set[str] = set()
+        for f in targets:
+            assigned_ids.update(f.get("tags", []))
+        if not assigned_ids:
+            l_no = QLabel("Нет тегов")
+            l_no.setStyleSheet("color: #666; font-size: 11px; border: none;")
+            self.assigned_flow.addWidget(l_no)
+        for tid in assigned_ids:
+            t = self.tags_map.get(tid)
+            if t:
+                ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""))
+                ch.left_clicked.connect(self._remove_tag_from_targets)
+                self.assigned_flow.addWidget(ch)
+
+        # Рекомендуемые (ТОЛЬКО в режиме Назначение, исключая свёрнутые группы и подгруппы)
+        show_rec = self.tag_mode == "assign" and bool(targets)
+        self.lbl_rec_title.setVisible(show_rec)
+        self.rec_wrap.setVisible(show_rec)
+        self._clear_layout(self.rec_flow)
+        if show_rec:
+            open_g = {g["uuid"] for g in self.groups_cache if not g.get("collapsed")}
+            closed_sg = {sg["uuid"] for sg in self.subgroups_cache if sg.get("collapsed")}
+            rec_tags = [
+                t for t in self.tags_cache
+                if t["uuid"] not in assigned_ids and t["group_uuid"] in open_g and t.get("subgroup_uuid") not in closed_sg
+            ][:6]
+            for t in rec_tags:
+                ch = TagChipWidget(t["uuid"], t["name"], t.get("icon", ""), t.get("style", ""), prefix="+ ")
+                ch.left_clicked.connect(self._add_tag_to_targets)
+                self.rec_flow.addWidget(ch)
+
+        self.btn_mode_filter.setStyleSheet(self._pill_qss(self.tag_mode == "filter"))
+        self.btn_mode_assign.setStyleSheet(
+            "QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 4px; padding: 3px 8px; font-weight: bold; }"
+            if self.tag_mode == "assign" else self._pill_qss(False)
+        )
+        self.submode_row_w.setVisible(self.tag_mode == "assign")
+        self.btn_new_group.setVisible(self.tag_mode == "assign")
+        self.btn_sub_normal.setStyleSheet(self._pill_qss(self.assign_submode == "normal"))
+        self.btn_sub_edit.setStyleSheet(self._pill_qss(self.assign_submode == "edit"))
+        self.btn_sub_delete.setStyleSheet(
+            "QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 4px; padding: 3px 8px; font-weight: bold; }"
+            if self.assign_submode == "delete" else self._pill_qss(False)
+        )
+
+        # Дерево групп и тегов + фасетные счётчики
+        self._clear_layout(self.groups_lay)
+        any_exp = any(not g.get("collapsed") for g in self.groups_cache)
+        self.btn_collapse_all_groups.setText("⊟ Свернуть все" if any_exp else "⊞ Развернуть все")
+
+        pool = self._get_filtered_files(skip_tags=False) if self.tag_mode == "filter" else self.files_cache
+        tag_counts = {t["uuid"]: sum(1 for f in pool if t["uuid"] in f.get("tags", [])) for t in self.tags_cache}
+
+        for g in self.groups_cache:
+            g_card = QFrame()
+            g_card.setStyleSheet("QFrame { background: #27272b; border: 1px solid #38383d; border-radius: 6px; }")
+            gl = QVBoxLayout(g_card)
+            gl.setContentsMargins(6, 5, 6, 6)
+            gl.setSpacing(4)
+
+            ghdr = QHBoxLayout()
+            arrow = "▸" if g.get("collapsed") else "▾"
+            ic = f"{g['icon']} " if g.get("icon") else ""
+            b_grp = QPushButton(f"{arrow} {ic}{g['name']}")
+            b_grp.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {g['color']}; font-weight: bold; font-size: 11.5px;")
+            b_grp.clicked.connect(lambda _=False, gid=g["uuid"], col=bool(g.get("collapsed")): self._toggle_group(gid, not col))
+            ghdr.addWidget(b_grp, 1)
+            if self.tag_mode == "assign":
+                ghdr.addWidget(self._mk_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)))
+                ghdr.addWidget(self._mk_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)))
+                if self.assign_submode == "edit":
+                    ghdr.addWidget(self._mk_pill("✏️", lambda _=False, grp=g: self._open_entity_edit("group", grp)))
+                elif self.assign_submode == "delete":
+                    ghdr.addWidget(self._mk_pill("🗑", lambda _=False, grp=g: self._delete_group_confirm(grp)))
+            gl.addLayout(ghdr)
+
+            if not g.get("collapsed"):
+                top_w = QWidget()
+                top_f = FlowLayout(top_w, margin=2, spacing=4)
+                for t in self.tags_cache:
+                    if t["group_uuid"] == g["uuid"] and not t.get("subgroup_uuid"):
+                        top_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
+                gl.addWidget(top_w)
+
+                for sg in self.subgroups_cache:
+                    if sg["group_uuid"] != g["uuid"]:
+                        continue
+                    sg_box = QFrame()
+                    sg_box.setStyleSheet(f"QFrame {{ border-left: 2px dashed {sg.get('color', '#555')}; background: rgba(255,255,255,5); border-radius: 4px; }}")
+                    sgl = QVBoxLayout(sg_box)
+                    sgl.setContentsMargins(6, 4, 4, 4)
+                    sgl.setSpacing(3)
+                    sgh = QHBoxLayout()
+                    sg_arr = "▸" if sg.get("collapsed") else "▾"
+                    sg_ic = f"{sg['icon']} " if sg.get("icon") else ""
+                    b_sg = QPushButton(f"{sg_arr} {sg_ic}{sg['name']}")
+                    b_sg.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {sg.get('color', '#bbb')}; font-size: 11px; font-weight: 600;")
+                    b_sg.clicked.connect(lambda _=False, sid=sg["uuid"], col=bool(sg.get("collapsed")): self._toggle_subgroup(sid, not col))
+                    sgh.addWidget(b_sg, 1)
+                    if self.tag_mode == "assign":
+                        sgh.addWidget(self._mk_pill("+ Тег", lambda _=False, gid=g["uuid"], sid=sg["uuid"]: self._open_entity_builder("tag", gid, sid)))
+                        if self.assign_submode == "edit":
+                            sgh.addWidget(self._mk_pill("✏️", lambda _=False, sgrp=sg: self._open_entity_edit("subgroup", sgrp)))
+                        elif self.assign_submode == "delete":
+                            sgh.addWidget(self._mk_pill("🗑", lambda _=False, sgrp=sg: self._delete_subgroup_confirm(sgrp)))
+                    sgl.addLayout(sgh)
+                    if not sg.get("collapsed"):
+                        sg_w = QWidget()
+                        sg_f = FlowLayout(sg_w, margin=2, spacing=4)
+                        for t in self.tags_cache:
+                            if t["group_uuid"] == g["uuid"] and t.get("subgroup_uuid") == sg["uuid"]:
+                                sg_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
+                        sgl.addWidget(sg_w)
+                    gl.addWidget(sg_box)
+            self.groups_lay.addWidget(g_card)
+
+    def _make_tree_chip(self, t: Dict[str, Any], cnt: int) -> TagChipWidget:
+        tid = t["uuid"]
+        if self.tag_mode == "filter":
+            sel = tid in self.selected_tags
+            neg = tid in self.negated_tags
+            ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), count=cnt, prefix=("НЕ " if neg else ""), selected=sel, negated=neg, dimmed=(cnt == 0 and not sel and not neg))
+            ch.left_clicked.connect(self._on_tree_tag_left)
+            ch.right_clicked.connect(self._toggle_negate_tag)
+            return ch
+        pref = "+ " if self.assign_submode == "normal" else ("✏️ " if self.assign_submode == "edit" else "🗑 ")
+        ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), count=cnt, prefix=pref)
+        ch.left_clicked.connect(self._on_tree_tag_left)
+        return ch
+
+    def _populate_event_date_combos(self, active: Optional[Dict[str, Any]]) -> None:
+        ey = active.get("event_year", "") if active else ""
+        em = active.get("event_month", "") if active else ""
+        ed = active.get("event_day", "") if active else ""
+
+        self.cb_ev_year.blockSignals(True)
+        self.cb_ev_year.clear()
+        self.cb_ev_year.addItem("Год", "")
+        for y in [str(yr) for yr in range(datetime.now().year, 1989, -1)]:
+            self.cb_ev_year.addItem(y, y)
+        yi = self.cb_ev_year.findData(ey)
+        self.cb_ev_year.setCurrentIndex(yi if yi >= 0 else 0)
+        self.cb_ev_year.blockSignals(False)
+
+        self.cb_ev_month.blockSignals(True)
+        self.cb_ev_month.clear()
+        self.cb_ev_month.addItem("Месяц", "")
+        for k, v in MONTH_NAMES.items():
+            self.cb_ev_month.addItem(v, k)
+        mi = self.cb_ev_month.findData(em)
+        self.cb_ev_month.setCurrentIndex(mi if mi >= 0 else 0)
+        self.cb_ev_month.setEnabled(bool(ey) or active is None)
+        self.cb_ev_month.blockSignals(False)
+
+        self.cb_ev_day.blockSignals(True)
+        self.cb_ev_day.clear()
+        self.cb_ev_day.addItem("День", "")
+        for d in range(1, 32):
+            ds = f"{d:02d}"
+            self.cb_ev_day.addItem(ds, ds)
+        di = self.cb_ev_day.findData(ed)
+        self.cb_ev_day.setCurrentIndex(di if di >= 0 else 0)
+        self.cb_ev_day.setEnabled((bool(ey) and bool(em)) or active is None)
+        self.cb_ev_day.blockSignals(False)
+
+    # ── Actions ──────────────────────────────────────────────────────────────
+    def _ensure_saved_in_db(self, f: Dict[str, Any]) -> str:
+        if f.get("uuid"):
+            return f["uuid"]
+        fuid = self.db.upsert_file(f)
+        f["uuid"] = fuid
+        self.files_cache = self.db.get_all_files()
+        return fuid
+
+    def _add_tag_to_targets(self, tid: str) -> None:
+        targets = self._get_target_files()
+        if not targets or not self.db:
+            return
+        uuids = [self._ensure_saved_in_db(f) for f in targets]
+        self.db.assign_tag(uuids, tid)
+        for f in targets:
+            if tid not in f.get("tags", []):
+                f.setdefault("tags", []).append(tid)
+        self.db.log_action("assign_tag", f"Назначен тег {self.tags_map.get(tid, {}).get('name', '')} ({len(uuids)})")
+        self._reload_from_db()
+
+    def _remove_tag_from_targets(self, tid: str) -> None:
+        targets = self._get_target_files()
+        if not targets or not self.db:
+            return
+        uuids = [f["uuid"] for f in targets if f.get("uuid")]
+        if uuids:
+            self.db.unassign_tag(uuids, tid)
+        for f in targets:
+            if tid in f.get("tags", []):
+                f["tags"].remove(tid)
+        self._reload_from_db()
+
+    def _set_target_rating(self, rating: int) -> None:
+        targets = self._get_target_files()
+        if not targets or not self.db:
+            return
+        for f in targets:
+            if not f.get("uuid") and rating == 0:
+                continue
+            fuid = self._ensure_saved_in_db(f)
+            self.db.update_file_fields(fuid, rating=rating)
+            f["rating"] = rating
+        self._reload_from_db()
+
+    def _on_ev_year_changed(self) -> None:
+        y = self.cb_ev_year.currentData() or ""
+        for f in self._get_target_files():
+            if not f.get("uuid") and not y:
+                continue
+            fuid = self._ensure_saved_in_db(f)
+            f["event_year"] = y
+            if not y:
+                f["event_month"] = ""
+                f["event_day"] = ""
+            self.db.update_file_fields(fuid, event_year=f["event_year"], event_month=f["event_month"], event_day=f["event_day"])
+        self._reload_from_db()
+
+    def _on_ev_month_changed(self) -> None:
+        m = self.cb_ev_month.currentData() or ""
+        for f in self._get_target_files():
+            if not f.get("uuid"):
+                continue
+            f["event_month"] = m
+            if not m:
+                f["event_day"] = ""
+            self.db.update_file_fields(f["uuid"], event_month=f["event_month"], event_day=f["event_day"])
+        self._reload_from_db()
+
+    def _on_ev_day_changed(self) -> None:
+        d = self.cb_ev_day.currentData() or ""
+        for f in self._get_target_files():
+            if not f.get("uuid"):
+                continue
+            f["event_day"] = d
+            self.db.update_file_fields(f["uuid"], event_day=d)
+        self._reload_from_db()
+
+    def _clear_target_date(self) -> None:
+        for f in self._get_target_files():
+            if f.get("uuid"):
+                self.db.update_file_fields(f["uuid"], event_year="", event_month="", event_day="")
+            f["event_year"] = f["event_month"] = f["event_day"] = ""
+        self._reload_from_db()
+
+    def _copy_date_from_file_btn(self) -> None:
+        for f in self._get_target_files():
+            raw = (f.get("media_taken_at") or f.get("file_modified_at") or "")[:10]
+            parts = raw.split("-")
+            if parts and parts[0]:
+                fuid = self._ensure_saved_in_db(f)
+                f["event_year"] = parts[0]
+                f["event_month"] = parts[1] if len(parts) > 1 else ""
+                f["event_day"] = parts[2] if len(parts) > 2 else ""
+                self.db.update_file_fields(fuid, event_year=f["event_year"], event_month=f["event_month"], event_day=f["event_day"])
+        self._reload_from_db()
+
+    def _save_active_description(self, txt: str) -> None:
+        targets = self._get_target_files()
+        if len(targets) != 1 or not self.db:
+            return
+        f = targets[0]
+        if txt == f.get("description", ""):
+            return
+        if not f.get("uuid") and not txt:
+            return
+        fuid = self._ensure_saved_in_db(f)
+        f["description"] = txt
+        self.db.update_file_fields(fuid, description=txt)
+        self._refresh_grid()
+
+    def _on_tree_tag_left(self, tid: str) -> None:
+        if self.tag_mode == "filter":
+            self.negated_tags.discard(tid)
+            if tid in self.selected_tags:
+                self.selected_tags.remove(tid)
+            else:
+                self.selected_tags.add(tid)
+            self._refresh_all_ui()
+        elif self.assign_submode == "normal":
+            self._add_tag_to_targets(tid)
+        elif self.assign_submode == "edit":
+            t = self.tags_map.get(tid)
+            if t:
+                self._open_entity_edit("tag", t)
+        elif self.assign_submode == "delete":
+            t = self.tags_map.get(tid)
+            if t:
+                self._delete_tag_confirm(t)
+
+    def _toggle_negate_tag(self, tid: str) -> None:
+        if self.tag_mode != "filter":
+            return
+        if tid in self.negated_tags:
+            self.negated_tags.remove(tid)
+        else:
+            self.selected_tags.discard(tid)
+            self.negated_tags.add(tid)
+        self._refresh_all_ui()
+
+    def _remove_query_tag(self, tid: str) -> None:
+        self.selected_tags.discard(tid)
+        self.negated_tags.discard(tid)
+        self._refresh_all_ui()
+
+    def _toggle_search_hashtag(self, h: str) -> None:
+        if h in self.selected_hashtags:
+            self.selected_hashtags.remove(h)
+        else:
+            self.negated_hashtags.discard(h)
+            self.selected_hashtags.add(h)
+        self._refresh_all_ui()
+
+    def _remove_query_hashtag(self, h: str) -> None:
+        self.selected_hashtags.discard(h)
+        self.negated_hashtags.discard(h)
+        self._refresh_all_ui()
+
+    def _on_popover_tag_clicked(self, tid: str) -> None:
+        self._on_tree_tag_left(tid)
+        if self.active_file_uuid:
+            pool = self._get_filtered_files()
+            rec = next((f for f in pool if self._file_id(f) == self.active_file_uuid), None)
+            if rec:
+                t_objs = [self.tags_map[x] for x in rec.get("tags", []) if x in self.tags_map]
+                self.tags_popover.populate(t_objs, extract_hashtags(rec.get("description", "")), self.selected_tags, self.selected_hashtags)
+
+    def _open_tags_popover(self, fid: str, global_pos: QPoint) -> None:
+        pool = self._get_filtered_files()
+        rec = next((f for f in pool if self._file_id(f) == fid), None)
+        if not rec:
+            return
+        self.active_file_uuid = fid
+        t_objs = [self.tags_map[x] for x in rec.get("tags", []) if x in self.tags_map]
+        self.tags_popover.populate(t_objs, extract_hashtags(rec.get("description", "")), self.selected_tags, self.selected_hashtags)
+        self.tags_popover.move(global_pos)
+        self.tags_popover.show()
+
+    # ── Builders / Delete / Modals ───────────────────────────────────────────
+    def _open_entity_builder(self, kind: str, group_uuid: Optional[str], subgroup_uuid: Optional[str] = None) -> None:
+        if not self.db:
+            return
+        dlg = EntityBuilderDialog(kind, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            name = dlg.inp_name.text().strip()
+            if kind == "group":
+                self.db.create_group(name, dlg.selected_icon, dlg.color1)
+            elif kind == "subgroup" and group_uuid:
+                self.db.create_subgroup(group_uuid, name, dlg.selected_icon, dlg.color1)
+            elif kind == "tag" and group_uuid:
+                self.db.create_tag(group_uuid, name, dlg.selected_icon, dlg.build_style(), subgroup_uuid)
+            self._reload_from_db()
+
+    def _open_entity_edit(self, kind: str, obj: Dict[str, Any]) -> None:
+        if not self.db:
+            return
+        st = obj.get("style", "") if kind == "tag" else obj.get("color", "#3b82f6")
+        dlg = EntityBuilderDialog(kind, name=obj["name"], icon=obj.get("icon", ""), style_or_color=st, is_edit=True, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            name = dlg.inp_name.text().strip()
+            if kind == "tag":
+                self.db.update_tag(obj["uuid"], name, dlg.selected_icon, dlg.build_style())
+            elif kind == "group":
+                self.db.update_group(obj["uuid"], name, dlg.selected_icon, dlg.color1)
+            else:
+                self.db.update_subgroup(obj["uuid"], name, dlg.selected_icon, dlg.color1)
+            self._reload_from_db()
+
+    def _delete_tag_confirm(self, t: Dict[str, Any]) -> None:
+        prev = TagChipWidget(t["uuid"], t["name"], t.get("icon", ""), t.get("style", ""))
+        used = sum(1 for f in self.files_cache if t["uuid"] in f.get("tags", []))
+        dlg = DarkConfirmDialog(
+            "Удалить тег",
+            f"Удалить тег из базы знаний? Назначен файлам: {used}.\n(Сами файлы останутся в БД со статусом «Без тегов»).",
+            ok_text="Удалить тег", danger=True, preview_widget=prev, parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.db.delete_tag(t["uuid"])
+            self.selected_tags.discard(t["uuid"])
+            self.negated_tags.discard(t["uuid"])
+            self._reload_from_db()
+
+    def _delete_subgroup_confirm(self, sg: Dict[str, Any]) -> None:
+        w = QWidget()
+        fl = FlowLayout(w, margin=2, spacing=4)
+        for t in self.tags_cache:
+            if t.get("subgroup_uuid") == sg["uuid"]:
+                fl.addWidget(TagChipWidget(t["uuid"], t["name"], t.get("icon", ""), t.get("style", "")))
+        dlg = DarkConfirmDialog(
+            "Удалить подгруппу",
+            f"Удалить подгруппу «{sg['name']}» и все входящие теги?",
+            ok_text="Удалить подгруппу", danger=True, preview_widget=w, parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.db.delete_subgroup(sg["uuid"])
+            self._reload_from_db()
+
+    def _delete_group_confirm(self, g: Dict[str, Any]) -> None:
+        w = QWidget()
+        fl = FlowLayout(w, margin=2, spacing=4)
+        for t in self.tags_cache:
+            if t.get("group_uuid") == g["uuid"]:
+                fl.addWidget(TagChipWidget(t["uuid"], t["name"], t.get("icon", ""), t.get("style", "")))
+        dlg = DarkConfirmDialog(
+            "Удалить группу тегов",
+            f"Удалить группу «{g['name']}» со всеми подгруппами и тегами?",
+            ok_text="Удалить группу", danger=True, preview_widget=w, parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.db.delete_group(g["uuid"])
+            self._reload_from_db()
+
+    # ── Misc handlers ────────────────────────────────────────────────────────
+    def _toggle_group(self, gid: str, collapsed: bool) -> None:
+        self.db.set_group_collapsed(gid, collapsed)
+        self._reload_from_db()
+
+    def _toggle_subgroup(self, sgid: str, collapsed: bool) -> None:
+        self.db.set_subgroup_collapsed(sgid, collapsed)
+        self._reload_from_db()
+
+    def _toggle_all_groups(self) -> None:
+        collapse = any(not g.get("collapsed") for g in self.groups_cache)
+        for g in self.groups_cache:
+            self.db.set_group_collapsed(g["uuid"], collapse)
+        self._reload_from_db()
+
+    def _set_tag_mode(self, mode: str) -> None:
+        self.tag_mode = mode
+        self._refresh_right_panel()
+
+    def _set_assign_submode(self, sub: str) -> None:
+        self.assign_submode = sub
+        self._refresh_right_panel()
+
+    def _on_db_combo_changed(self) -> None:
+        p = self.cb_db.currentData()
+        if p and self.db and os.path.abspath(p) != os.path.abspath(self.db.db_path):
+            self._open_db(p)
+
+    def _open_existing_db(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Открыть базу знаний", "", "Media Keeper DB (*.mkdb)")
+        if p:
+            self._open_db(p)
+
+    def _create_new_db(self) -> None:
+        dlg = DarkPromptDialog("Новая база знаний", "Название новой базы (расширение .mkdb добавится автоматически):", placeholder="Например: Семейный_архив", parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            name = dlg.value_text()
+            if not name.lower().endswith(".mkdb"):
+                name += ".mkdb"
+            new_path = os.path.join(os.path.dirname(self._default_db_path()), name)
+            self._open_db(new_path)
+
+    def _open_db_editor(self) -> None:
+        if self.db:
+            DatabaseEditorDialog(self.db, self).exec()
+            self._reload_from_db()
+
+    def _add_scope_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Выберите папку для поиска файлов из БД")
+        if folder and self.db:
+            self.db.add_pc_root(folder)
+            self._refresh_left_panel()
+
+    def _remove_scope_folder(self, path: str) -> None:
+        if self.db:
+            self.db.remove_pc_root(path)
+            self._refresh_left_panel()
+
+    def _scan_db_locations(self) -> None:
+        if not self.db:
+            return
+        pc = self.db.get_pc_info()
+        w = KBRelinkScanWorker(self.files_cache, pc["roots"], self)
+        w.finished_scan.connect(lambda found, miss, _cand: self._apply_scan_statuses(found, miss))
+        w.finished.connect(lambda: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _apply_scan_statuses(self, found: List[str], missing: List[str]) -> None:
+        for uid in found:
+            self.db.update_file_fields(uid, status="active")
+        for uid in missing:
+            self.db.update_file_fields(uid, status="missing")
+        self._reload_from_db()
+
+    def _scan_and_relink(self) -> None:
+        if not self.db:
+            return
+        pc = self.db.get_pc_info()
+        w = KBRelinkScanWorker(self.files_cache, pc["roots"], self)
+        w.finished_scan.connect(self._on_relink_scan_done)
+        w.finished.connect(lambda: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _on_relink_scan_done(self, found: List[str], missing: List[str], candidates: List[Dict[str, Any]]) -> None:
+        self._apply_scan_statuses(found, missing)
+        RelinkMissingDialog(self.db, candidates, self).exec()
+        self._reload_from_db()
+
+    def _edit_pc_alias(self) -> None:
+        if not self.db:
+            return
+        pc = self.db.get_pc_info()
+        dlg = DarkPromptDialog("Псевдоним компьютера", f"Понятное имя для {pc['pc_system_name']}:", value=pc["pc_alias"], parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.db.set_pc_alias(dlg.value_text())
+            self._refresh_top_bar()
+
+    def _open_journal(self) -> None:
+        if self.db:
+            ActionLogDialog(self.db.get_action_log(), self).exec()
+
+    def _toggle_all_types(self) -> None:
+        self.filter_mode = "types"
+        self.active_types = set() if len(self.active_types) == 4 else {"image", "video", "audio", "other"}
+        self._refresh_all_ui()
+
+    def _toggle_type(self, k: str) -> None:
+        self.filter_mode = "types"
+        if k in self.active_types:
+            self.active_types.remove(k)
+        else:
+            self.active_types.add(k)
+        self._refresh_all_ui()
+
+    def _open_ext_dialog(self) -> None:
+        all_exts = sorted({f.get("ext", "") for f in self.files_cache if f.get("ext")})
+        if not self.active_exts:
+            self.active_exts = set(all_exts)
+        dlg = ExtFilterDialog(all_exts, self.active_exts, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.filter_mode = "exts"
+            self.active_exts = dlg.selected_exts()
+            self._refresh_all_ui()
+
+    def _toggle_status_eye(self, k: str) -> None:
+        if k in self.visible_statuses:
+            self.visible_statuses.remove(k)
+        else:
+            self.visible_statuses.add(k)
+        self._refresh_all_ui()
+
+    def _solo_status(self, k: str) -> None:
+        self.visible_statuses = {k}
+        self._refresh_all_ui()
+
+    def _toggle_all_statuses(self) -> None:
+        self.visible_statuses = set() if len(self.visible_statuses) == 3 else {"found", "not_found", "untagged"}
+        self._refresh_all_ui()
+
+    def _on_rating_op_changed(self) -> None:
+        self.rating_op = self.cb_rating_op.currentData() or "="
+        self._refresh_all_ui()
+
+    def _set_rating_star_filter(self, n: int) -> None:
+        self.no_rating_only = False
+        self.rating_star = 0 if self.rating_star == n else n
+        self._refresh_all_ui()
+
+    def _toggle_no_rating(self) -> None:
+        self.no_rating_only = not self.no_rating_only
+        if self.no_rating_only:
+            self.rating_star = 0
+        self._refresh_all_ui()
+
+    def _reset_rating_filter(self) -> None:
+        self.rating_star = 0
+        self.no_rating_only = False
+        self.rating_op = "="
+        self.cb_rating_op.setCurrentIndex(0)
+        self._refresh_all_ui()
+
+    def _on_date_field_changed(self) -> None:
+        self.date_field = self.cb_date_field.currentData() or "event"
+        self.year_filter = self.month_filter = self.day_filter = "all"
+        self._refresh_all_ui()
+
+    def _set_quick_day(self, offset_days: int) -> None:
+        iso = (datetime.now() - timedelta(days=offset_days)).strftime("%Y-%m-%d")
+        self.date_field = "added"
+        idx = self.cb_date_field.findData("added")
+        if idx >= 0:
+            self.cb_date_field.setCurrentIndex(idx)
+        self.year_filter = self.month_filter = self.day_filter = "all"
+        self.date_from = self.date_to = iso
+        self.inp_date_from.setText(iso)
+        self.inp_date_to.setText(iso)
+        self._refresh_all_ui()
+
+    def _on_year_changed(self) -> None:
+        self.year_filter = self.cb_year.currentData() or "all"
+        self.month_filter = self.day_filter = "all"
+        self._refresh_all_ui()
+
+    def _on_month_changed(self) -> None:
+        self.month_filter = self.cb_month.currentData() or "all"
+        self.day_filter = "all"
+        self._refresh_all_ui()
+
+    def _on_day_changed(self) -> None:
+        self.day_filter = self.cb_day.currentData() or "all"
+        self._refresh_all_ui()
+
+    def _on_date_range_changed(self) -> None:
+        self.date_from = self.inp_date_from.text().strip()
+        self.date_to = self.inp_date_to.text().strip()
+        self._refresh_all_ui()
+
+    def _reset_date_filter(self) -> None:
+        self.year_filter = self.month_filter = self.day_filter = "all"
+        self.date_from = self.date_to = ""
+        self.inp_date_from.clear()
+        self.inp_date_to.clear()
+        self._refresh_all_ui()
+
+    def _on_search_changed(self, txt: str) -> None:
+        self.search_text = txt
+        tokens = txt.split()
+        last = tokens[-1] if tokens and txt and not txt.endswith(" ") else ""
+        if last.startswith("#"):
+            pref = last.lower()
+            counts: Dict[str, int] = {}
+            for f in self.files_cache:
+                for h in extract_hashtags(f.get("description", "")):
+                    if h.lower().startswith(pref):
+                        counts[h] = counts.get(h, 0) + 1
+            self.hashtag_suggest_list.clear()
+            for h, c in sorted(counts.items(), key=lambda x: -x[1]):
+                it = QListWidgetItem(f"{h}  ({c})")
+                it.setData(Qt.ItemDataRole.UserRole, h)
+                self.hashtag_suggest_list.addItem(it)
+            self.hashtag_suggest_list.setVisible(bool(counts))
+        else:
+            self.hashtag_suggest_list.setVisible(False)
+        self._refresh_query_bar()
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _pick_hashtag_item(self, item: QListWidgetItem) -> None:
+        h = item.data(Qt.ItemDataRole.UserRole)
+        self.hashtag_suggest_list.setVisible(False)
+        parts = self.inp_search.text().split()
+        if parts and parts[-1].startswith("#"):
+            parts.pop()
+        self.inp_search.setText(" ".join(parts))
+        self._toggle_search_hashtag(h)
+
+    def _clear_search(self) -> None:
+        self.inp_search.clear()
+        self.hashtag_suggest_list.setVisible(False)
+
+    def _toggle_tag_logic(self) -> None:
+        self.tag_logic = "OR" if self.tag_logic == "AND" else "AND"
+        self._refresh_all_ui()
+
+    def _reset_all_filters(self) -> None:
+        self.inp_search.clear()
+        self.filter_mode = "types"
+        self.active_types = {"image", "video", "audio", "other"}
+        self.visible_statuses = {"found", "not_found", "untagged"}
+        self.selected_tags.clear()
+        self.negated_tags.clear()
+        self.selected_hashtags.clear()
+        self.negated_hashtags.clear()
+        self.tag_logic = "AND"
+        self._reset_rating_filter()
+        self._reset_date_filter()
+        self._refresh_all_ui()
+
+    def _save_current_filter(self) -> None:
+        if not self.db:
+            return
+        dlg = DarkPromptDialog("Сохранить фильтр", "Название пользовательского фильтра:", placeholder="Например: Отпуск 2024", parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            q = {
+                "tags": list(self.selected_tags),
+                "neg_tags": list(self.negated_tags),
+                "hashtags": list(self.selected_hashtags),
+                "neg_hashtags": list(self.negated_hashtags),
+                "logic": self.tag_logic,
+                "rating_op": self.rating_op,
+                "rating_star": self.rating_star,
+                "no_rating": self.no_rating_only,
+                "date_field": self.date_field,
+                "year": self.year_filter,
+                "month": self.month_filter,
+                "day": self.day_filter,
+                "date_from": self.date_from,
+                "date_to": self.date_to,
+                "search": self.search_text,
+            }
+            self.db.save_filter(dlg.value_text(), q)
+            self._refresh_left_panel()
+
+    def _apply_saved_filter(self, q: Dict[str, Any]) -> None:
+        valid = set(self.tags_map.keys())
+        self.selected_tags = {x for x in q.get("tags", []) if x in valid}
+        self.negated_tags = {x for x in q.get("neg_tags", []) if x in valid}
+        self.selected_hashtags = set(q.get("hashtags", []))
+        self.negated_hashtags = set(q.get("neg_hashtags", []))
+        self.tag_logic = q.get("logic", "AND")
+        self.rating_op = q.get("rating_op", "=")
+        self.rating_star = int(q.get("rating_star", 0) or 0)
+        self.no_rating_only = bool(q.get("no_rating", False))
+        self.date_field = q.get("date_field", "event")
+        self.year_filter = q.get("year", "all")
+        self.month_filter = q.get("month", "all")
+        self.day_filter = q.get("day", "all")
+        self.date_from = q.get("date_from", "")
+        self.date_to = q.get("date_to", "")
+        self.inp_date_from.setText(self.date_from)
+        self.inp_date_to.setText(self.date_to)
+        self.inp_search.setText(q.get("search", ""))
+        self._refresh_all_ui()
+
+    def _delete_saved_filter(self, sfid: str) -> None:
+        if self.db:
+            self.db.delete_saved_filter(sfid)
+            self._refresh_left_panel()
+
+    def _on_sort_changed(self) -> None:
+        self.sort_dir = self.cb_sort_dir.currentData() or "asc"
+        self.sort_by = self.cb_sort_by.currentData() or "status"
+        self._refresh_grid()
+
+    def _set_view_mode(self, mode: str) -> None:
+        self.view_mode = mode
+        self._refresh_grid()
+
+    def _toggle_quick_preview(self) -> None:
+        self.quick_preview_on = not self.quick_preview_on
+        if not self.quick_preview_on:
+            self.quick_popup.hide()
+        self.btn_quick_prev.setStyleSheet(self._pill_qss(self.quick_preview_on))
+
+    def _open_qp_settings(self) -> None:
+        dlg = QuickPreviewSettingsDialog(*self.quick_preview_size, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.quick_preview_size = (dlg.sp_w.value(), dlg.sp_h.value())
+
+    def _on_card_hover(self, fid: str, global_pos: QPoint) -> None:
+        if not self.quick_preview_on:
+            return
+        pool = self._get_filtered_files()
+        rec = next((f for f in pool if self._file_id(f) == fid), None)
+        if rec:
+            self.quick_popup.show_file(rec, global_pos, *self.quick_preview_size)
+
+    def _on_card_clicked(self, fid: str, mods) -> None:
+        if (mods & Qt.KeyboardModifier.ShiftModifier) and self.active_file_uuid:
+            lst = self._get_filtered_files()
+            ids = [self._file_id(x) for x in lst]
+            if self.active_file_uuid in ids and fid in ids:
+                i1, i2 = ids.index(self.active_file_uuid), ids.index(fid)
+                for i in range(min(i1, i2), max(i1, i2) + 1):
+                    self.multi_select.add(ids[i])
+        elif mods & Qt.KeyboardModifier.ControlModifier:
+            self._toggle_card_check(fid)
+            return
+        else:
+            self.active_file_uuid = fid
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _toggle_card_check(self, fid: str) -> None:
+        if fid in self.multi_select:
+            self.multi_select.remove(fid)
+        else:
+            self.multi_select.add(fid)
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _select_all_filtered(self) -> None:
+        for f in self._get_filtered_files():
+            self.multi_select.add(self._file_id(f))
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _clear_multi_select(self) -> None:
+        self.multi_select.clear()
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _step_file(self, delta: int) -> None:
+        lst = self._get_filtered_files()
+        if not lst:
+            return
+        ids = [self._file_id(x) for x in lst]
+        cur = ids.index(self.active_file_uuid) if self.active_file_uuid in ids else 0
+        self.active_file_uuid = ids[(cur + delta) % len(ids)]
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _on_table_cell_clicked(self, row: int, _col: int) -> None:
+        it = self.table_view.item(row, 0)
+        if it:
+            self.active_file_uuid = it.data(Qt.ItemDataRole.UserRole)
+            self._refresh_right_panel()
+
+    def _on_table_cell_dbl(self, row: int, _col: int) -> None:
+        it = self.table_view.item(row, 0)
+        if it:
+            self._open_file_external(it.data(Qt.ItemDataRole.UserRole))
+
+    def _open_card_context_menu(self, fid: str, global_pos: QPoint) -> None:
+        self.active_file_uuid = fid
+        menu = QMenu(self)
+        menu.setStyleSheet(f"QMenu {{ background: #26262a; color: #eee; border: 1px solid #4b4b52; }} QMenu::item:selected {{ background: #2563eb; }}")
+        act_open = menu.addAction("▶ Открыть файл")
+        act_copy = menu.addAction("📋 Копировать файл в буфер")
+        act_reveal = menu.addAction("📂 Показать в Проводнике")
+        act_del = menu.addAction("🗑 Удалить из БД")
+        chosen = menu.exec(global_pos)
+        if chosen == act_open:
+            self._open_file_external(fid)
+        elif chosen == act_copy:
+            self._copy_active_file()
+        elif chosen == act_reveal:
+            self._reveal_active_file()
+        elif chosen == act_del:
+            self._delete_active_from_db()
+
+    def _find_by_id(self, fid: str) -> Optional[Dict[str, Any]]:
+        pool = self.intake_items if self.intake_items is not None else self.files_cache
+        return next((f for f in pool if self._file_id(f) == fid), None)
+
+    def _open_file_external(self, fid: str) -> None:
+        rec = self._find_by_id(fid)
+        if rec and rec.get("full_path") and safe_path_exists(rec["full_path"]):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(rec["full_path"]))
+
+    def _copy_active_file(self) -> None:
+        if self.active_file_uuid:
+            rec = self._find_by_id(self.active_file_uuid)
+            if rec and rec.get("full_path"):
+                copy_file_to_clipboard(rec["full_path"])
+
+    def _reveal_active_file(self) -> None:
+        if not self.active_file_uuid:
+            return
+        rec = self._find_by_id(self.active_file_uuid)
+        fp = rec.get("full_path", "") if rec else ""
+        if fp and safe_path_exists(fp) and sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(fp)])
+
+    def _exclude_active_file(self) -> None:
+        if self.active_file_uuid:
+            self._exclude_file(self.active_file_uuid)
+
+    def _exclude_file(self, fid: str) -> None:
+        if self.intake_items is not None:
+            self.intake_items = [f for f in self.intake_items if self._file_id(f) != fid]
+            self._refresh_all_ui()
+
+    def _delete_active_from_db(self) -> None:
+        if not self.active_file_uuid or not self.db:
+            return
+        rec = self._find_by_id(self.active_file_uuid)
+        if not rec or not rec.get("uuid"):
+            return
+        dlg = DarkConfirmDialog(
+            "Удалить файл из базы знаний",
+            f"Запись файла «{rec['file_name']}» будет удалена из БД (сам файл на диске не удаляется).",
+            ok_text="Удалить из БД", danger=True, parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.db.delete_file(rec["uuid"])
+            if self.intake_items is not None:
+                self.intake_items = [f for f in self.intake_items if f.get("uuid") != rec["uuid"]]
+            self._reload_from_db()
+
+    def update_ui_text(self) -> None:
+        self.lbl_title.setText(AppContext.tr("tab_knowledge_base"))

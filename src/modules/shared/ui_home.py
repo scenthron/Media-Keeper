@@ -14,7 +14,7 @@ from modules.shared.ui_theme import BG_MAIN, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_
 from modules.shared.update_checker import UpdateCheckWorker, RELEASES_PAGE_URL
 
 HOME_TAB_INDEX = 4
-_VALID_STARTUP_MODES = ("home", "0", "1", "2", "3", "last")
+_VALID_STARTUP_MODES = ("home", "0", "1", "2", "3", "5", "last")
 
 
 def _settings_path() -> str:
@@ -65,13 +65,13 @@ def get_last_tab() -> int:
     raw = _read_general_value("last_tab", str(HOME_TAB_INDEX))
     try:
         idx = int(raw)
-        return idx if idx in (0, 1, 2, 3, HOME_TAB_INDEX) else HOME_TAB_INDEX
+        return idx if idx in (0, 1, 2, 3, 5, HOME_TAB_INDEX) else HOME_TAB_INDEX
     except ValueError:
         return HOME_TAB_INDEX
 
 
 def save_last_tab(index: int) -> None:
-    if index in (0, 1, 2, 3, HOME_TAB_INDEX):
+    if index in (0, 1, 2, 3, 5, HOME_TAB_INDEX):
         _write_general_value("last_tab", str(index))
 
 
@@ -83,7 +83,7 @@ def resolve_initial_tab() -> int:
         return get_last_tab()
     try:
         idx = int(mode)
-        return idx if idx in (0, 1, 2, 3) else HOME_TAB_INDEX
+        return idx if idx in (0, 1, 2, 3, 5) else HOME_TAB_INDEX
     except ValueError:
         return HOME_TAB_INDEX
 

@@ -64,6 +64,7 @@ from modules.shared.kb_design_system import (
     PILL_DEFAULT_QSS,
     SCROLLBAR_QSS,
     SEARCH_INPUT_QSS,
+    DesignDateEdit,
     DesignGroupHeader,
     DesignStarRating,
     DesignStatusRow,
@@ -553,16 +554,12 @@ class KnowledgeBaseModule(QWidget):
 
         rng_row = QHBoxLayout()
         rng_row.setSpacing(4)
-        self.inp_date_from = QLineEdit()
+        self.inp_date_from = DesignDateEdit("От даты")
         self.inp_date_from.setMinimumWidth(0)
-        self.inp_date_from.setStyleSheet(COMPACT_INPUT_QSS)
-        self.inp_date_from.setPlaceholderText("От ГГГГ-ММ-ДД")
-        self.inp_date_to = QLineEdit()
+        self.inp_date_to = DesignDateEdit("До даты")
         self.inp_date_to.setMinimumWidth(0)
-        self.inp_date_to.setStyleSheet(COMPACT_INPUT_QSS)
-        self.inp_date_to.setPlaceholderText("До ГГГГ-ММ-ДД")
-        self.inp_date_from.editingFinished.connect(self._on_date_range_changed)
-        self.inp_date_to.editingFinished.connect(self._on_date_range_changed)
+        self.inp_date_from.dateChanged.connect(lambda _d: self._on_date_range_changed())
+        self.inp_date_to.dateChanged.connect(lambda _d: self._on_date_range_changed())
         rng_row.addWidget(self.inp_date_from, 1)
         rng_row.addWidget(self.inp_date_to, 1)
         l_dt.addLayout(rng_row)
@@ -1819,8 +1816,8 @@ class KnowledgeBaseModule(QWidget):
             self.cb_date_field.setCurrentIndex(idx)
         self.year_filter = self.month_filter = self.day_filter = "all"
         self.date_from = self.date_to = iso
-        self.inp_date_from.setText(iso)
-        self.inp_date_to.setText(iso)
+        self.inp_date_from.set_iso_value(iso)
+        self.inp_date_to.set_iso_value(iso)
         self._refresh_all_ui()
 
     def _on_year_changed(self) -> None:
@@ -1838,15 +1835,15 @@ class KnowledgeBaseModule(QWidget):
         self._refresh_all_ui()
 
     def _on_date_range_changed(self) -> None:
-        self.date_from = self.inp_date_from.text().strip()
-        self.date_to = self.inp_date_to.text().strip()
+        self.date_from = self.inp_date_from.iso_value()
+        self.date_to = self.inp_date_to.iso_value()
         self._refresh_all_ui()
 
     def _reset_date_filter(self) -> None:
         self.year_filter = self.month_filter = self.day_filter = "all"
         self.date_from = self.date_to = ""
-        self.inp_date_from.clear()
-        self.inp_date_to.clear()
+        self.inp_date_from.set_iso_value("")
+        self.inp_date_to.set_iso_value("")
         self._refresh_all_ui()
 
     def _on_search_changed(self, txt: str) -> None:
@@ -1944,8 +1941,8 @@ class KnowledgeBaseModule(QWidget):
         self.day_filter = q.get("day", "all")
         self.date_from = q.get("date_from", "")
         self.date_to = q.get("date_to", "")
-        self.inp_date_from.setText(self.date_from)
-        self.inp_date_to.setText(self.date_to)
+        self.inp_date_from.set_iso_value(self.date_from)
+        self.inp_date_to.set_iso_value(self.date_to)
         self.inp_search.setText(q.get("search", ""))
         self._refresh_all_ui()
 

@@ -8,7 +8,7 @@
 import os
 from typing import List, Optional, Tuple
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QDate, QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
@@ -22,6 +22,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
+    QDateEdit,
     QFrame,
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -284,6 +285,52 @@ QTextEdit {
     font-family: "Segoe UI", sans-serif;
 }
 QTextEdit:focus { border: 1px solid #3b82f6; }
+"""
+
+DATE_EDIT_QSS = f"""
+QDateEdit {{
+    background: #1e1e21;
+    color: #e5e7eb;
+    border: 1px solid #4b4b4b;
+    border-radius: 4px;
+    padding: 2px 18px 2px 6px;
+    font-size: 11px;
+    font-family: "Segoe UI", sans-serif;
+    min-height: 22px;
+}}
+QDateEdit:hover {{ border-color: #6b7280; }}
+QDateEdit:focus {{ border-color: #3b82f6; }}
+QDateEdit::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 18px;
+    border: none;
+    background: transparent;
+}}
+QDateEdit::down-arrow {{
+    image: url("{_ICONS_URL}/chevron-down.svg");
+    width: 10px;
+    height: 10px;
+}}
+QCalendarWidget QWidget {{
+    background: #252529;
+    color: #e5e7eb;
+    alternate-background-color: #202024;
+}}
+QCalendarWidget QToolButton {{
+    background: #333338;
+    color: #ffffff;
+    border: 1px solid #4b4b52;
+    border-radius: 4px;
+    padding: 3px 6px;
+}}
+QCalendarWidget QToolButton:hover {{ background: #3b82f6; }}
+QCalendarWidget QAbstractItemView:enabled {{
+    background: #1e1e21;
+    color: #e5e7eb;
+    selection-background-color: #3b82f6;
+    selection-color: #ffffff;
+}}
 """
 
 
@@ -694,3 +741,41 @@ class DesignStatusRow(QFrame):
             eff = QGraphicsOpacityEffect(self)
             eff.setOpacity(0.45)
             self.setGraphicsEffect(eff)
+
+
+class DesignDateEdit(QDateEdit):
+    """Компактный выбор даты с выпадающим календарём и поддержкой пустого значения."""
+
+    _EMPTY_DATE = QDate(1900, 1, 1)
+
+    def __init__(self, placeholder: str = "Дата", parent=None):
+        super().__init__(parent)
+        self.setCalendarPopup(True)
+        self.setDisplayFormat("yyyy-MM-dd")
+        self.setMinimumDate(self._EMPTY_DATE)
+        self.setSpecialValueText(placeholder)
+        self.setDate(self._EMPTY_DATE)
+        self.setStyleSheet(DATE_EDIT_QSS)
+        cal = self.calendarWidget()
+        if cal is not None:
+            cal.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.calendarWidget() and event.type() == QEvent.Type.Show:
+            if self.date() == self._EMPTY_DATE:
+                today = QDate.currentDate()
+                obj.setCurrentPage(today.year(), today.month())
+        return super().eventFilter(obj, event)
+
+    def iso_value(self) -> str:
+        d = self.date()
+        return "" if d == self._EMPTY_DATE else d.toString("yyyy-MM-dd")
+
+    def set_iso_value(self, iso: str) -> None:
+        self.blockSignals(True)
+        if iso:
+            parsed = QDate.fromString(iso[:10], "yyyy-MM-dd")
+            self.setDate(parsed if parsed.isValid() else self._EMPTY_DATE)
+        else:
+            self.setDate(self._EMPTY_DATE)
+        self.blockSignals(False)

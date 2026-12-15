@@ -19,8 +19,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from modules.knowledge_base.ui_dialogs import format_tag_qss
-from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
+from modules.knowledge_base.ui_dialogs import format_tag_qss, get_contrast_text_color
+from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, STYLE_CHECKBOX, TEXT_MUTED, TEXT_PRIMARY
 
 HASHTAG_RE = re.compile(r"#[\w]*[A-Za-zА-Яа-яЁё_][\w]*", re.UNICODE)
 
@@ -212,8 +212,9 @@ class TagChipWidget(QFrame):
         txt = f"{prefix}{name}"
         if count is not None:
             txt += f" ({count})"
+        fg_col = "#ffffff" if negated else get_contrast_text_color(style)
         lbl = QLabel(txt)
-        lbl.setStyleSheet("background: transparent; border: none; color: #ffffff; font-size: 11.5px; font-weight: 600;")
+        lbl.setStyleSheet(f"background: transparent; border: none; color: {fg_col}; font-size: 11.5px; font-weight: 600;")
         lay.addWidget(lbl)
 
         if negated:
@@ -374,8 +375,13 @@ class KBFileCardWidget(QFrame):
 
         self.chk = QCheckBox(thumb)
         self.chk.setChecked(is_checked)
-        self.chk.move(158, 4)
-        self.chk.setStyleSheet("background: rgba(0,0,0,160); border-radius: 3px;")
+        self.chk.setFixedSize(16, 16)
+        self.chk.move(160, 5)
+        self.chk.setStyleSheet(
+            STYLE_CHECKBOX
+            + "QCheckBox { background: transparent; padding: 0; margin: 0; } "
+            + "QCheckBox::indicator { width: 14px; height: 14px; border: 1.5px solid #9ca3af; background: rgba(17,17,17,210); }"
+        )
         self.chk.clicked.connect(lambda: self.check_toggled.emit(self.file_uuid))
 
         ext_txt = (file_rec.get("ext") or "").lstrip(".").upper()
@@ -421,8 +427,11 @@ class KBFileCardWidget(QFrame):
             if not t:
                 continue
             ic = f"{t['icon']} " if t.get("icon") else ""
-            chip = QLabel(f"{ic}{t['name']}")
-            chip.setStyleSheet(format_tag_qss(t.get("style", ""), radius=8, extra="padding: 1px 6px; font-size: 10px;"))
+            max_ch = 8 if ic else 11
+            short_n = t["name"] if len(t["name"]) <= max_ch else (t["name"][: max_ch - 1] + "…")
+            chip = QLabel(f"{ic}{short_n}")
+            chip.setToolTip(t["name"])
+            chip.setStyleSheet(format_tag_qss(t.get("style", ""), radius=8, extra="padding: 1px 5px; font-size: 10px; font-weight: 600;"))
             tags_row.addWidget(chip)
             shown += 1
         if shown == 0 and htags:

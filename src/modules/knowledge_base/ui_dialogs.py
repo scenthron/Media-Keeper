@@ -73,6 +73,26 @@ def parse_style_colors(style: str) -> Tuple[str, str, bool, str]:
     return c1, c2, use_grad, grad_dir
 
 
+def _hex_luminance(hex_color: str) -> float:
+    h = (hex_color or "").strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    if len(h) != 6:
+        return 0.0
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return 0.299 * r + 0.587 * g + 0.114 * b
+    except ValueError:
+        return 0.0
+
+
+def get_contrast_text_color(style: str) -> str:
+    """Возвращает контрастный цвет текста (#111827 или #ffffff) для фона тега."""
+    c1, c2, use_grad, _ = parse_style_colors(style)
+    lum = (_hex_luminance(c1) + _hex_luminance(c2)) / 2.0 if use_grad else _hex_luminance(c1)
+    return "#111827" if lum > 142 else "#ffffff"
+
+
 def format_tag_qss(style: str, radius: int = 12, extra: str = "") -> str:
     c1, c2, use_grad, grad_dir = parse_style_colors(style)
     if use_grad:
@@ -84,7 +104,8 @@ def format_tag_qss(style: str, radius: int = 12, extra: str = "") -> str:
             bg = f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c1}, stop:1 {c2})"
     else:
         bg = c1
-    return f"background: {bg}; border-radius: {radius}px; color: #ffffff; border: none; {extra}"
+    fg = get_contrast_text_color(style)
+    return f"background: {bg}; border-radius: {radius}px; color: {fg}; border: 1px solid rgba(255,255,255,35); {extra}"
 
 
 class DarkPromptDialog(QDialog):

@@ -5,8 +5,8 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QDate, QPoint, Qt, QUrl
-from PyQt6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtCore import QDate, QPoint, QSize, Qt, QUrl
+from PyQt6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QDateEdit,
@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -232,10 +233,12 @@ class KnowledgeBaseModule(QWidget):
 
         # Левая панель
         left_scroll = QScrollArea()
-        left_scroll.setFixedWidth(296)
+        left_scroll.setFixedWidth(328)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         left_scroll.setWidgetResizable(True)
         left_scroll.setStyleSheet(f"QScrollArea {{ background: #202023; border: none; border-right: 1px solid {BORDER_DEFAULT}; }}")
         left_inner = QWidget()
+        left_inner.setMinimumWidth(0)
         left_inner.setStyleSheet("background: #202023;")
         self.left_lay = QVBoxLayout(left_inner)
         self.left_lay.setContentsMargins(8, 8, 8, 8)
@@ -314,12 +317,20 @@ class KnowledgeBaseModule(QWidget):
         gtbl.setContentsMargins(10, 5, 10, 5)
         gtbl.setSpacing(6)
 
-        gtbl.addWidget(self._mk_pill("◀", lambda: self._step_file(-1)))
-        gtbl.addWidget(self._mk_pill("▶", lambda: self._step_file(1)))
+        btn_prev = self._mk_pill("", lambda: self._step_file(-1))
+        btn_prev.setIcon(QIcon(self._icon_path("move-left.svg")))
+        btn_prev.setIconSize(QSize(13, 13))
+        btn_prev.setFixedWidth(28)
+        btn_next = self._mk_pill("", lambda: self._step_file(1))
+        btn_next.setIcon(QIcon(self._icon_path("move-right.svg")))
+        btn_next.setIconSize(QSize(13, 13))
+        btn_next.setFixedWidth(28)
+        gtbl.addWidget(btn_prev)
+        gtbl.addWidget(btn_next)
         self.lbl_count = QLabel("Найдено: 0")
         self.lbl_count.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11.5px; border: none;")
         gtbl.addWidget(self.lbl_count)
-        gtbl.addWidget(self._mk_pill("☑ Все", self._select_all_filtered))
+        gtbl.addWidget(self._mk_pill("Все", self._select_all_filtered))
         self.btn_clear_sel = self._mk_pill("Снять", self._clear_multi_select)
         self.btn_clear_sel.setVisible(False)
         gtbl.addWidget(self.btn_clear_sel)
@@ -337,11 +348,19 @@ class KnowledgeBaseModule(QWidget):
         gtbl.addWidget(self.cb_sort_by)
 
         gtbl.addStretch()
-        self.btn_quick_prev = self._mk_pill("👁 F1", self._toggle_quick_preview)
+        self.btn_quick_prev = self._mk_pill("F1", self._toggle_quick_preview)
         gtbl.addWidget(self.btn_quick_prev)
-        gtbl.addWidget(self._mk_pill("⚙", self._open_qp_settings))
-        self.btn_view_grid = self._mk_pill("▦ Плитка", lambda: self._set_view_mode("grid"))
-        self.btn_view_table = self._mk_pill("☰ Таблица", lambda: self._set_view_mode("table"))
+        btn_qp_set = self._mk_pill("", self._open_qp_settings)
+        btn_qp_set.setIcon(QIcon(self._icon_path("settings.svg")))
+        btn_qp_set.setIconSize(QSize(13, 13))
+        btn_qp_set.setFixedWidth(28)
+        gtbl.addWidget(btn_qp_set)
+        self.btn_view_grid = self._mk_pill("Плитка", lambda: self._set_view_mode("grid"))
+        self.btn_view_grid.setIcon(QIcon(self._icon_path("view_grid.svg")))
+        self.btn_view_grid.setIconSize(QSize(13, 13))
+        self.btn_view_table = self._mk_pill("Таблица", lambda: self._set_view_mode("table"))
+        self.btn_view_table.setIcon(QIcon(self._icon_path("view_list.svg")))
+        self.btn_view_table.setIconSize(QSize(13, 13))
         gtbl.addWidget(self.btn_view_grid)
         gtbl.addWidget(self.btn_view_table)
         cl.addWidget(gtb)
@@ -385,10 +404,12 @@ class KnowledgeBaseModule(QWidget):
 
         # Правая панель (растягиваемая)
         right_scroll = QScrollArea()
-        right_scroll.setMinimumWidth(390)
+        right_scroll.setMinimumWidth(420)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         right_scroll.setWidgetResizable(True)
         right_scroll.setStyleSheet(f"QScrollArea {{ background: {BG_PANEL}; border: none; }}")
         right_inner = QWidget()
+        right_inner.setMinimumWidth(0)
         right_inner.setStyleSheet(f"background: {BG_PANEL};")
         self.right_lay = QVBoxLayout(right_inner)
         self.right_lay.setContentsMargins(10, 10, 10, 10)
@@ -399,10 +420,13 @@ class KnowledgeBaseModule(QWidget):
         self.splitter.addWidget(right_scroll)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
-        self.splitter.setSizes([820, 410])
+        self.splitter.setSizes([720, 440])
 
         body.addWidget(self.splitter, 1)
         root.addLayout(body, 1)
+
+    def _icon_path(self, filename: str) -> str:
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons", filename)
 
     def _mk_pill(self, text: str, slot) -> QPushButton:
         b = QPushButton(text)
@@ -410,6 +434,18 @@ class KnowledgeBaseModule(QWidget):
         b.setStyleSheet(
             "QPushButton { background: #333; color: #ddd; border: 1px solid #4b4b4b; border-radius: 4px; padding: 3px 8px; font-size: 11.5px; }"
             "QPushButton:hover { background: #404045; }"
+        )
+        b.clicked.connect(slot)
+        return b
+
+    def _mk_mini_pill(self, text: str, slot, tooltip: str = "") -> QPushButton:
+        b = QPushButton(text)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        if tooltip:
+            b.setToolTip(tooltip)
+        b.setStyleSheet(
+            "QPushButton { background: #2f2f35; color: #ddd; border: 1px solid #484850; border-radius: 4px; padding: 2px 6px; font-size: 11px; }"
+            "QPushButton:hover { background: #3f3f48; }"
         )
         b.clicked.connect(slot)
         return b
@@ -433,34 +469,38 @@ class KnowledgeBaseModule(QWidget):
 
     def _build_left_cards(self) -> None:
         # 1. База знаний (.mkdb)
-        b_open = self._mk_pill("+ 📂", self._open_existing_db)
-        b_new = self._mk_pill("+ Новая", self._create_new_db)
-        b_ed = self._mk_pill("✎ БД", self._open_db_editor)
-        _, l_db = self._mk_left_card("База знаний (.mkdb)", [b_open, b_new, b_ed])
+        b_open = self._mk_mini_pill("Открыть", self._open_existing_db, "Открыть существующую базу .mkdb")
+        b_new = self._mk_mini_pill("+ Новая", self._create_new_db, "Создать новую базу .mkdb")
+        b_ed = self._mk_mini_pill("БД", self._open_db_editor, "Редактор базы данных")
+        _, l_db = self._mk_left_card("База (.mkdb)", [b_open, b_new, b_ed])
         self.cb_db = StyledComboBox()
+        self.cb_db.setMinimumWidth(0)
+        self.cb_db.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_db.currentIndexChanged.connect(self._on_db_combo_changed)
         l_db.addWidget(self.cb_db)
 
         # 2. Где искать файлы из БД
-        b_scan = self._mk_pill("🔍", self._scan_db_locations)
-        b_relink = self._mk_pill("🔗 👻", self._scan_and_relink)
-        b_add_dir = self._mk_pill("+ 📁", self._add_scope_folder)
-        _, l_sc = self._mk_left_card("Где искать файлы из БД", [b_scan, b_relink, b_add_dir])
+        b_scan = self._mk_mini_pill("Скан", self._scan_db_locations, "Просканировать папки")
+        b_relink = self._mk_mini_pill("Найти", self._scan_and_relink, "Поиск перемещённых файлов")
+        b_add_dir = self._mk_mini_pill("+ Папка", self._add_scope_folder, "Добавить папку поиска")
+        _, l_sc = self._mk_left_card("Папки поиска", [b_scan, b_relink, b_add_dir])
         self.roots_lay = QVBoxLayout()
         self.roots_lay.setSpacing(3)
         l_sc.addLayout(self.roots_lay)
 
         # 3. Статусы
-        self.btn_toggle_statuses = self._mk_pill("Скрыть все 🚫", self._toggle_all_statuses)
+        self.btn_toggle_statuses = self._mk_mini_pill("Скрыть все", self._toggle_all_statuses)
         _, l_st = self._mk_left_card("Статус разбора", [self.btn_toggle_statuses])
         self.statuses_lay = QVBoxLayout()
-        self.statuses_lay.setSpacing(3)
+        self.statuses_lay.setSpacing(4)
         l_st.addLayout(self.statuses_lay)
 
         # 4. Оценка ★
-        _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_pill("Сброс", self._reset_rating_filter)])
+        _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_mini_pill("Сброс", self._reset_rating_filter)])
         rrow = QHBoxLayout()
+        rrow.setSpacing(3)
         self.cb_rating_op = StyledComboBox()
+        self.cb_rating_op.setFixedWidth(64)
         for op, sym in [("=", "="), (">=", "≥"), ("<=", "≤"), (">", ">"), ("<", "<")]:
             self.cb_rating_op.addItem(sym, op)
         self.cb_rating_op.currentIndexChanged.connect(self._on_rating_op_changed)
@@ -468,12 +508,14 @@ class KnowledgeBaseModule(QWidget):
         self.filter_star_btns: List[QPushButton] = []
         for n in range(1, 6):
             sb = QPushButton("★")
-            sb.setFixedSize(24, 24)
-            sb.setStyleSheet("background: transparent; border: none; font-size: 16px; color: #555;")
+            sb.setFixedSize(22, 22)
+            sb.setCursor(Qt.CursorShape.PointingHandCursor)
+            sb.setStyleSheet("background: transparent; border: none; font-size: 16px; color: #555; padding: 0;")
             sb.clicked.connect(lambda _=False, num=n: self._set_rating_star_filter(num))
             self.filter_star_btns.append(sb)
             rrow.addWidget(sb)
-        self.btn_no_rating = self._mk_pill("Без ★", self._toggle_no_rating)
+        rrow.addStretch()
+        self.btn_no_rating = self._mk_mini_pill("Без ★", self._toggle_no_rating)
         rrow.addWidget(self.btn_no_rating)
         l_rt.addLayout(rrow)
 
@@ -481,39 +523,48 @@ class KnowledgeBaseModule(QWidget):
         _, l_dt = self._mk_left_card(
             "Фильтр по дате",
             [
-                self._mk_pill("Сегодня", lambda: self._set_quick_day(0)),
-                self._mk_pill("Вчера", lambda: self._set_quick_day(1)),
-                self._mk_pill("Все", self._reset_date_filter),
+                self._mk_mini_pill("Сегодня", lambda: self._set_quick_day(0)),
+                self._mk_mini_pill("Вчера", lambda: self._set_quick_day(1)),
+                self._mk_mini_pill("Все", self._reset_date_filter),
             ],
         )
         self.cb_date_field = StyledComboBox()
-        self.cb_date_field.addItem("📅 Дата события (ручная)", "event")
-        self.cb_date_field.addItem("📥 Дата добавления в БД", "added")
-        self.cb_date_field.addItem("🕒 Дата файла (EXIF/mtime)", "file")
+        self.cb_date_field.setMinimumWidth(0)
+        self.cb_date_field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.cb_date_field.addItem("Дата события (ручная)", "event")
+        self.cb_date_field.addItem("Дата добавления в БД", "added")
+        self.cb_date_field.addItem("Дата файла (EXIF/mtime)", "file")
         self.cb_date_field.currentIndexChanged.connect(self._on_date_field_changed)
         l_dt.addWidget(self.cb_date_field)
 
         d_row = QHBoxLayout()
+        d_row.setSpacing(4)
         self.cb_year = StyledComboBox()
         self.cb_month = StyledComboBox()
         self.cb_day = StyledComboBox()
+        for cb in (self.cb_year, self.cb_month, self.cb_day):
+            cb.setMinimumWidth(0)
+            cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_year.currentIndexChanged.connect(self._on_year_changed)
         self.cb_month.currentIndexChanged.connect(self._on_month_changed)
         self.cb_day.currentIndexChanged.connect(self._on_day_changed)
-        d_row.addWidget(self.cb_year)
-        d_row.addWidget(self.cb_month)
-        d_row.addWidget(self.cb_day)
+        d_row.addWidget(self.cb_year, 1)
+        d_row.addWidget(self.cb_month, 1)
+        d_row.addWidget(self.cb_day, 1)
         l_dt.addLayout(d_row)
 
         rng_row = QHBoxLayout()
+        rng_row.setSpacing(4)
         self.inp_date_from = QLineEdit()
+        self.inp_date_from.setMinimumWidth(0)
         self.inp_date_from.setPlaceholderText("От ГГГГ-ММ-ДД")
         self.inp_date_to = QLineEdit()
+        self.inp_date_to.setMinimumWidth(0)
         self.inp_date_to.setPlaceholderText("До ГГГГ-ММ-ДД")
         self.inp_date_from.editingFinished.connect(self._on_date_range_changed)
         self.inp_date_to.editingFinished.connect(self._on_date_range_changed)
-        rng_row.addWidget(self.inp_date_from)
-        rng_row.addWidget(self.inp_date_to)
+        rng_row.addWidget(self.inp_date_from, 1)
+        rng_row.addWidget(self.inp_date_to, 1)
         l_dt.addLayout(rng_row)
 
         # 6. Пользовательские фильтры
@@ -547,39 +598,53 @@ class KnowledgeBaseModule(QWidget):
 
         # Звёзды + действия
         act_row = QHBoxLayout()
+        act_row.setSpacing(3)
         self.insp_star_btns: List[QPushButton] = []
         for n in range(1, 6):
             sb = QPushButton("★")
-            sb.setFixedSize(24, 24)
-            sb.setStyleSheet("background: transparent; border: none; font-size: 18px; color: #555;")
+            sb.setFixedSize(22, 22)
+            sb.setCursor(Qt.CursorShape.PointingHandCursor)
+            sb.setStyleSheet("background: transparent; border: none; font-size: 17px; color: #555; padding: 0;")
             sb.clicked.connect(lambda _=False, num=n: self._set_target_rating(num))
             self.insp_star_btns.append(sb)
             act_row.addWidget(sb)
-        act_row.addWidget(self._mk_pill("×", lambda: self._set_target_rating(0)))
+        btn_clr_r = self._mk_mini_pill("×", lambda: self._set_target_rating(0), "Сбросить оценку")
+        btn_clr_r.setFixedSize(22, 22)
+        act_row.addWidget(btn_clr_r)
         act_row.addStretch()
-        self.btn_copy_file = self._mk_pill("📋", self._copy_active_file)
-        self.btn_reveal_file = self._mk_pill("📂", self._reveal_active_file)
-        self.btn_skip_file = self._mk_pill("Пропустить", self._exclude_active_file)
-        self.btn_del_from_db = self._mk_pill("🗑 Из БД", self._delete_active_from_db)
-        self.btn_del_from_db.setStyleSheet("background: #451a1a; color: #fca5a5; border: 1px solid #7f1d1d; border-radius: 4px; padding: 3px 7px; font-size: 11px;")
+        self.btn_copy_file = self._mk_mini_pill("Копия", self._copy_active_file, "Копировать файл в буфер")
+        self.btn_reveal_file = self._mk_mini_pill("", self._reveal_active_file, "Показать в папке")
+        self.btn_reveal_file.setIcon(QIcon(self._icon_path("folder-color.svg")))
+        self.btn_reveal_file.setIconSize(QSize(13, 13))
+        self.btn_reveal_file.setFixedWidth(28)
+        self.btn_skip_file = self._mk_mini_pill("Скрыть", self._exclude_active_file, "Исключить из текущей выборки")
+        self.btn_del_from_db = self._mk_mini_pill("Из БД", self._delete_active_from_db, "Удалить запись из БД")
+        self.btn_del_from_db.setIcon(QIcon(self._icon_path("trash-color.svg")))
+        self.btn_del_from_db.setIconSize(QSize(12, 12))
+        self.btn_del_from_db.setStyleSheet("background: #451a1a; color: #fca5a5; border: 1px solid #7f1d1d; border-radius: 4px; padding: 2px 6px; font-size: 11px;")
         for b in (self.btn_copy_file, self.btn_reveal_file, self.btn_skip_file, self.btn_del_from_db):
             act_row.addWidget(b)
         il.addLayout(act_row)
 
         # Каскадная дата события + кнопка "Из файла"
         dt_box = QHBoxLayout()
-        dt_box.addWidget(QLabel("📅"))
+        dt_box.setSpacing(4)
         self.cb_ev_year = StyledComboBox()
         self.cb_ev_month = StyledComboBox()
         self.cb_ev_day = StyledComboBox()
+        for cb in (self.cb_ev_year, self.cb_ev_month, self.cb_ev_day):
+            cb.setMinimumWidth(0)
+            cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_ev_year.currentIndexChanged.connect(self._on_ev_year_changed)
         self.cb_ev_month.currentIndexChanged.connect(self._on_ev_month_changed)
         self.cb_ev_day.currentIndexChanged.connect(self._on_ev_day_changed)
-        dt_box.addWidget(self.cb_ev_year)
-        dt_box.addWidget(self.cb_ev_month)
-        dt_box.addWidget(self.cb_ev_day)
-        dt_box.addWidget(self._mk_pill("📄 Из файла", self._copy_date_from_file_btn))
-        dt_box.addWidget(self._mk_pill("×", self._clear_target_date))
+        dt_box.addWidget(self.cb_ev_year, 3)
+        dt_box.addWidget(self.cb_ev_month, 4)
+        dt_box.addWidget(self.cb_ev_day, 3)
+        dt_box.addWidget(self._mk_mini_pill("Из файла", self._copy_date_from_file_btn, "Взять дату из EXIF / файла"))
+        btn_clr_dt = self._mk_mini_pill("×", self._clear_target_date, "Очистить дату")
+        btn_clr_dt.setFixedSize(22, 22)
+        dt_box.addWidget(btn_clr_dt)
         il.addLayout(dt_box)
 
         self.desc_edit = DescTextEdit()
@@ -616,8 +681,15 @@ class KnowledgeBaseModule(QWidget):
         tl.addWidget(self.rec_wrap)
 
         mode_row = QHBoxLayout()
-        self.btn_mode_filter = self._mk_pill("🔍 Фильтр", lambda: self._set_tag_mode("filter"))
-        self.btn_mode_assign = self._mk_pill("📌 Назначение", lambda: self._set_tag_mode("assign"))
+        mode_row.setSpacing(6)
+        self.btn_mode_filter = self._mk_pill("Фильтр", lambda: self._set_tag_mode("filter"))
+        self.btn_mode_filter.setIcon(QIcon(self._icon_path("funnel.svg")))
+        self.btn_mode_filter.setIconSize(QSize(13, 13))
+        self.btn_mode_filter.setMinimumWidth(0)
+        self.btn_mode_assign = self._mk_pill("Назначение", lambda: self._set_tag_mode("assign"))
+        self.btn_mode_assign.setIcon(QIcon(self._icon_path("tag-color.svg")))
+        self.btn_mode_assign.setIconSize(QSize(13, 13))
+        self.btn_mode_assign.setMinimumWidth(0)
         mode_row.addWidget(self.btn_mode_filter, 1)
         mode_row.addWidget(self.btn_mode_assign, 1)
         tl.addLayout(mode_row)
@@ -965,20 +1037,36 @@ class KnowledgeBaseModule(QWidget):
         cnts = {"found": 0, "not_found": 0, "untagged": 0}
         for f in self.files_cache:
             cnts[self._get_file_status(f)] += 1
-        for k, title in [("found", "🟢 Найден (в БД + на ПК)"), ("not_found", "👻 Не найден (только в БД)"), ("untagged", "🟡 Без тегов (в БД)")]:
+        status_defs = [
+            ("found", "#22c55e", "Найден (в БД + на ПК)"),
+            ("not_found", "#f97316", "Не найден (только в БД)"),
+            ("untagged", "#eab308", "Без тегов (в БД)"),
+        ]
+        for k, dot_col, title in status_defs:
             row = QHBoxLayout()
+            row.setSpacing(6)
             on = k in self.visible_statuses
-            eye = QPushButton("👁" if on else "🚫")
-            eye.setFixedSize(24, 22)
-            eye.setStyleSheet(self._pill_qss(on))
+            eye = QPushButton("●" if on else "○")
+            eye.setFixedSize(22, 20)
+            eye.setCursor(Qt.CursorShape.PointingHandCursor)
+            eye.setToolTip("Показать / скрыть статус")
+            eye.setStyleSheet(
+                f"QPushButton {{ background: {'#1e293b' if on else '#252529'}; color: {'#60a5fa' if on else '#6b7280'}; "
+                f"border: 1px solid {'#3b82f6' if on else '#3f3f46'}; border-radius: 4px; font-size: 11px; padding: 0; }}"
+            )
             eye.clicked.connect(lambda _=False, sk=k: self._toggle_status_eye(sk))
+            dot = QFrame()
+            dot.setFixedSize(9, 9)
+            dot.setStyleSheet(f"background: {dot_col}; border-radius: 4px; border: none;")
             lbl = QPushButton(f"{title} ({cnts[k]})")
-            lbl.setStyleSheet("text-align: left; background: transparent; color: #ddd; border: none; font-size: 11.5px;")
+            lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            lbl.setStyleSheet("text-align: left; background: transparent; color: #e5e7eb; border: none; font-size: 11.5px; padding: 1px 0;")
             lbl.clicked.connect(lambda _=False, sk=k: self._solo_status(sk))
             row.addWidget(eye)
+            row.addWidget(dot)
             row.addWidget(lbl, 1)
             self.statuses_lay.addLayout(row)
-        self.btn_toggle_statuses.setText("Скрыть все 🚫" if len(self.visible_statuses) == 3 else "Все 👁")
+        self.btn_toggle_statuses.setText("Скрыть все" if len(self.visible_statuses) == 3 else "Показать все")
 
         # Звёзды
         for i, sb in enumerate(self.filter_star_btns, 1):
@@ -990,7 +1078,7 @@ class KnowledgeBaseModule(QWidget):
         years = sorted({self._get_date_parts(f)[0] for f in self.files_cache if self._get_date_parts(f)[0]}, reverse=True)
         self.cb_year.blockSignals(True)
         self.cb_year.clear()
-        self.cb_year.addItem("Год: все", "all")
+        self.cb_year.addItem("Год", "all")
         for y in years:
             self.cb_year.addItem(y, y)
         yi = self.cb_year.findData(self.year_filter)
@@ -1001,7 +1089,7 @@ class KnowledgeBaseModule(QWidget):
         months = sorted({self._get_date_parts(f)[1] for f in months_base if self._get_date_parts(f)[1]})
         self.cb_month.blockSignals(True)
         self.cb_month.clear()
-        self.cb_month.addItem("Месяц: все", "all")
+        self.cb_month.addItem("Мес.", "all")
         for m in months:
             self.cb_month.addItem(MONTH_NAMES.get(m, m), m)
         mi = self.cb_month.findData(self.month_filter)
@@ -1012,7 +1100,7 @@ class KnowledgeBaseModule(QWidget):
         days = sorted({self._get_date_parts(f)[2] for f in days_base if self._get_date_parts(f)[2]})
         self.cb_day.blockSignals(True)
         self.cb_day.clear()
-        self.cb_day.addItem("День: все", "all")
+        self.cb_day.addItem("День", "all")
         for d in days:
             self.cb_day.addItem(d, d)
         di = self.cb_day.findData(self.day_filter)
@@ -1221,10 +1309,12 @@ class KnowledgeBaseModule(QWidget):
             gl.setSpacing(4)
 
             ghdr = QHBoxLayout()
-            arrow = "▸" if g.get("collapsed") else "▾"
             ic = f"{g['icon']} " if g.get("icon") else ""
-            b_grp = QPushButton(f"{arrow} {ic}{g['name']}")
-            b_grp.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {g['color']}; font-weight: bold; font-size: 11.5px;")
+            b_grp = QPushButton(f" {ic}{g['name']}")
+            b_grp.setIcon(QIcon(self._icon_path("move-right.svg" if g.get("collapsed") else "chevron-down.svg")))
+            b_grp.setIconSize(QSize(11, 11))
+            b_grp.setCursor(Qt.CursorShape.PointingHandCursor)
+            b_grp.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {g['color']}; font-weight: bold; font-size: 11.5px; padding: 2px 0;")
             b_grp.clicked.connect(lambda _=False, gid=g["uuid"], col=bool(g.get("collapsed")): self._toggle_group(gid, not col))
             ghdr.addWidget(b_grp, 1)
             if self.tag_mode == "assign":
@@ -1253,10 +1343,12 @@ class KnowledgeBaseModule(QWidget):
                     sgl.setContentsMargins(6, 4, 4, 4)
                     sgl.setSpacing(3)
                     sgh = QHBoxLayout()
-                    sg_arr = "▸" if sg.get("collapsed") else "▾"
                     sg_ic = f"{sg['icon']} " if sg.get("icon") else ""
-                    b_sg = QPushButton(f"{sg_arr} {sg_ic}{sg['name']}")
-                    b_sg.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {sg.get('color', '#bbb')}; font-size: 11px; font-weight: 600;")
+                    b_sg = QPushButton(f" {sg_ic}{sg['name']}")
+                    b_sg.setIcon(QIcon(self._icon_path("move-right.svg" if sg.get("collapsed") else "chevron-down.svg")))
+                    b_sg.setIconSize(QSize(10, 10))
+                    b_sg.setCursor(Qt.CursorShape.PointingHandCursor)
+                    b_sg.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {sg.get('color', '#bbb')}; font-size: 11px; font-weight: 600; padding: 1px 0;")
                     b_sg.clicked.connect(lambda _=False, sid=sg["uuid"], col=bool(sg.get("collapsed")): self._toggle_subgroup(sid, not col))
                     sgh.addWidget(b_sg, 1)
                     if self.tag_mode == "assign":

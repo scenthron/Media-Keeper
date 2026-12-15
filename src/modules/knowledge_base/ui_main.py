@@ -2,8 +2,6 @@
 
 import configparser
 import os
-import subprocess
-import sys
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -58,6 +56,7 @@ from modules.knowledge_base.ui_widgets import (
 from modules.knowledge_base.worker_scan import KBIntakeWorker, KBRelinkScanWorker
 from modules.shared.ui_components import StyledComboBox
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
+from utils_common import reveal_in_explorer
 from utils_io import safe_path_exists
 
 MONTH_NAMES = {
@@ -2011,8 +2010,8 @@ class KnowledgeBaseModule(QWidget):
             return
         rec = self._find_by_id(self.active_file_uuid)
         fp = rec.get("full_path", "") if rec else ""
-        if fp and safe_path_exists(fp) and sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(fp)])
+        if fp and safe_path_exists(fp):
+            reveal_in_explorer(fp)
 
     def _exclude_active_file(self) -> None:
         if self.active_file_uuid:

@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -33,7 +32,6 @@ from PyQt6.QtWidgets import (
 
 from config import AppContext
 from logic_paths import get_app_data_dir
-from modules.cleaner.ui_preview import CleanerPreviewWidget
 from modules.knowledge_base.db_schema import KnowledgeBaseDB, SchemaVersionError
 from modules.knowledge_base.ui_dialogs import (
     ActionLogDialog,
@@ -84,6 +82,63 @@ MONTH_NAMES = {
     "05": "05 Май", "06": "06 Июнь", "07": "07 Июль", "08": "08 Август",
     "09": "09 Сентябрь", "10": "10 Октябрь", "11": "11 Ноябрь", "12": "12 Декабрь",
 }
+
+
+class _PreviewSplitterHandle(QFrame):
+    """Тонкий вертикальный разделитель под областью превью для изменения высоты мышью."""
+
+    resized = pyqtSignal(int)
+    resize_finished = pyqtSignal(int)
+
+    def __init__(self, get_height_cb, parent=None):
+        super().__init__(parent)
+        self._get_height = get_height_cb
+        self._dragging = False
+        self._start_y = 0
+        self._start_h = 160
+        self._last_h = 160
+        self.setFixedHeight(8)
+        self.setCursor(Qt.CursorShape.SplitVCursor)
+        self.setToolTip("Потяните вверх или вниз, чтобы изменить высоту превью")
+        self.setStyleSheet(
+            "QFrame { background: transparent; border: none; } "
+            "QFrame:hover { background: rgba(59, 130, 246, 45); border-radius: 3px; }"
+        )
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 3, 24, 3)
+        line = QFrame()
+        line.setFixedHeight(2)
+        line.setStyleSheet("background: #3f3f46; border-radius: 1px; border: none;")
+        lay.addWidget(line)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._start_y = int(event.globalPosition().y())
+            self._start_h = self._get_height()
+            self._last_h = self._start_h
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._dragging:
+            dy = int(event.globalPosition().y()) - self._start_y
+            new_h = max(100, min(420, self._start_h + dy))
+            if new_h != self._last_h:
+                self._last_h = new_h
+                self.resized.emit(new_h)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = False
+            self.resize_finished.emit(self._last_h)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class _DropCardFrame(QFrame):
@@ -170,7 +225,8 @@ class KnowledgeBaseModule(QWidget):
         self.sort_dir = "asc"
         self.sort_by = "name"
         self.view_mode = "grid"  # grid | table
-        self.preview_height = 180
+        self.preview_height = 160
+        self._active_thumb_blob: Optional[bytes] = None
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
         self.quick_preview_on = True
@@ -243,10 +299,10 @@ class KnowledgeBaseModule(QWidget):
         self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
         meta = self.db.get_meta()
         try:
-            ph = int(meta.get("preview_height", 180))
+            ph = int(meta.get("preview_height", 160))
         except (TypeError, ValueError):
-            ph = 180
-        self._apply_preview_height(max(120, min(380, ph)), save_to_db=False)
+            ph = 160
+        self._apply_preview_height(max(100, min(420, ph)), save_to_db=False)
         self._refresh_grid()
 
     def _remove_active_db_from_list(self) -> None:
@@ -620,7 +676,7 @@ class KnowledgeBaseModule(QWidget):
             for mode, m_lbl in [("all", "Все"), ("has", "Есть"), ("none", "Нет")]:
                 b = QPushButton(m_lbl)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.setFixedHeight(20)
+                b.setFixedHeight(24)
                 b.clicked.connect(lambda _=False, ak=key, am=mode: self._set_attr_filter(ak, am))
                 seg_map[mode] = b
                 arow.addWidget(b)
@@ -706,39 +762,15 @@ class KnowledgeBaseModule(QWidget):
         il.setSpacing(6)
 
         self.lbl_prev_img = QLabel()
-        self.media_preview = CleanerPreviewWidget(self)
-        self.media_preview.setFixedHeight(self.preview_height)
-        self.media_preview.hide()
-        il.addWidget(self.media_preview)
-
-        self.lbl_prev_img = QLabel()
         self.lbl_prev_img.setFixedHeight(self.preview_height)
         self.lbl_prev_img.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_prev_img.setStyleSheet("background: #111; border-radius: 5px; border: none;")
         il.addWidget(self.lbl_prev_img)
 
-        self.prev_height_wrap = QWidget()
-        ph_row = QHBoxLayout(self.prev_height_wrap)
-        ph_row.setContentsMargins(0, 0, 0, 0)
-        ph_row.setSpacing(6)
-        lbl_ph = QLabel("Высота:")
-        lbl_ph.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; border: none;")
-        self.sl_prev_height = QSlider(Qt.Orientation.Horizontal)
-        self.sl_prev_height.setRange(120, 380)
-        self.sl_prev_height.setValue(self.preview_height)
-        self.sl_prev_height.setFixedHeight(16)
-        self.sl_prev_height.setStyleSheet(
-            "QSlider::groove:horizontal { height: 4px; background: #2b2b30; border-radius: 2px; } "
-            "QSlider::handle:horizontal { background: #3b82f6; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px; }"
-        )
-        self.lbl_prev_height_val = QLabel(f"{self.preview_height}px")
-        self.lbl_prev_height_val.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; border: none; min-width: 34px;")
-        self.sl_prev_height.valueChanged.connect(lambda v: self._apply_preview_height(v, save_to_db=False))
-        self.sl_prev_height.sliderReleased.connect(lambda: self._apply_preview_height(self.sl_prev_height.value(), save_to_db=True))
-        ph_row.addWidget(lbl_ph)
-        ph_row.addWidget(self.sl_prev_height, 1)
-        ph_row.addWidget(self.lbl_prev_height_val)
-        il.addWidget(self.prev_height_wrap)
+        self.prev_splitter = _PreviewSplitterHandle(lambda: self.preview_height, self)
+        self.prev_splitter.resized.connect(lambda h: self._apply_preview_height(h, save_to_db=False))
+        self.prev_splitter.resize_finished.connect(lambda h: self._apply_preview_height(h, save_to_db=True))
+        il.addWidget(self.prev_splitter)
 
         self.lbl_insp_name = QLabel("Выберите файл")
         self.lbl_insp_name.setWordWrap(True)
@@ -1285,13 +1317,16 @@ class KnowledgeBaseModule(QWidget):
             for mode, btn in btns.items():
                 active = (mode == cur)
                 if not active:
-                    btn.setStyleSheet("QPushButton { background: #1e1e23; color: #888; border: 1px solid #333; border-radius: 5px; font-size: 11px; } QPushButton:hover { color: #ccc; border-color: #555; }")
+                    btn.setStyleSheet(
+                        "QPushButton { background: #1e1e23; color: #9ca3af; border: 1px solid #35353c; border-radius: 5px; padding: 0 9px; font-size: 11px; } "
+                        "QPushButton:hover { color: #e5e7eb; border-color: #52525b; background: #26262c; }"
+                    )
                 elif mode == "has":
-                    btn.setStyleSheet("QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 5px; font-size: 11px; font-weight: bold; }")
+                    btn.setStyleSheet("QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
                 elif mode == "none":
-                    btn.setStyleSheet("QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 5px; font-size: 11px; font-weight: bold; }")
+                    btn.setStyleSheet("QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
                 else:
-                    btn.setStyleSheet("QPushButton { background: #2b3240; color: #e2e8f0; border: 1px solid #3b82f6; border-radius: 5px; font-size: 11px; font-weight: bold; }")
+                    btn.setStyleSheet("QPushButton { background: #2b3240; color: #e2e8f0; border: 1px solid #3b82f6; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
 
         # Звёзды
         self.filter_stars.set_rating(0 if self.no_rating_only else self.rating_star)
@@ -1442,7 +1477,8 @@ class KnowledgeBaseModule(QWidget):
         active = targets[0] if targets else None
 
         show_single = not is_multi and active is not None
-        self.prev_height_wrap.setVisible(show_single)
+        self.lbl_prev_img.setVisible(show_single)
+        self.prev_splitter.setVisible(show_single)
         self.desc_edit.setVisible(show_single)
         self.btn_copy_file.setVisible(show_single)
         self.btn_reveal_file.setVisible(show_single)
@@ -1450,29 +1486,19 @@ class KnowledgeBaseModule(QWidget):
         self.btn_del_from_db.setVisible(show_single and bool(active.get("uuid")))
 
         if is_multi:
-            self.media_preview.stop_playback(True)
-            self.media_preview.hide()
-            self.lbl_prev_img.hide()
+            self._active_thumb_blob = None
             self.lbl_insp_name.setText(f"Выбрано файлов: {len(targets)}")
             self.lbl_insp_meta.setText("Оценка, дата и теги ниже применяются ко всей группе")
             self.insp_stars.set_rating(0)
         elif active:
-            fp = active.get("full_path", "")
-            if fp and safe_path_exists(fp):
-                self.lbl_prev_img.hide()
-                self.media_preview.show()
-                self.media_preview.load_file(fp)
+            self._active_thumb_blob = active.get("thumbnail_blob")
+            if self._active_thumb_blob:
+                pm = QPixmap()
+                pm.loadFromData(self._active_thumb_blob)
+                self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, self.preview_height - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             else:
-                self.media_preview.stop_playback(True)
-                self.media_preview.hide()
-                self.lbl_prev_img.show()
-                if active.get("thumbnail_blob"):
-                    pm = QPixmap()
-                    pm.loadFromData(active["thumbnail_blob"])
-                    self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, self.preview_height - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-                else:
-                    self.lbl_prev_img.clear()
-                    self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
+                self.lbl_prev_img.clear()
+                self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
             self.lbl_insp_name.setText(active.get("file_name", ""))
             res = f"{active['width']}×{active['height']}" if active.get("width") else "—"
             self.lbl_insp_meta.setText(f"{format_size_short(int(active.get('size', 0)))}  •  {res}  •  ПК: {active.get('last_seen_pc', '')}")
@@ -1483,9 +1509,7 @@ class KnowledgeBaseModule(QWidget):
                 self.desc_edit.setPlainText(active.get("description", ""))
                 self.desc_edit.blockSignals(False)
         else:
-            self.media_preview.stop_playback(True)
-            self.media_preview.hide()
-            self.lbl_prev_img.hide()
+            self._active_thumb_blob = None
             self.lbl_insp_name.setText("Выберите файл")
             self.lbl_insp_meta.setText("")
 
@@ -2575,15 +2599,13 @@ class KnowledgeBaseModule(QWidget):
             self._reload_from_db()
 
     def _apply_preview_height(self, height: int, save_to_db: bool = True) -> None:
-        h = max(120, min(380, int(height)))
+        h = max(100, min(420, int(height)))
         self.preview_height = h
-        self.media_preview.setFixedHeight(h)
         self.lbl_prev_img.setFixedHeight(h)
-        self.lbl_prev_height_val.setText(f"{h}px")
-        if self.sl_prev_height.value() != h:
-            self.sl_prev_height.blockSignals(True)
-            self.sl_prev_height.setValue(h)
-            self.sl_prev_height.blockSignals(False)
+        if self._active_thumb_blob:
+            pm = QPixmap()
+            pm.loadFromData(self._active_thumb_blob)
+            self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, h - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         if save_to_db and self.db:
             self.db.set_meta_value("preview_height", str(h))
 
@@ -2594,7 +2616,6 @@ class KnowledgeBaseModule(QWidget):
         self._hover_open_timer.stop()
         self._hover_close_timer.stop()
         self._close_all_hover_popups()
-        self.media_preview.stop_playback(True)
         for w in list(self._workers):
             try:
                 w.requestInterruption()

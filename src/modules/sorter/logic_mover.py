@@ -108,6 +108,7 @@ class SorterMoverMixin:
                             try:
                                 view.hover_player.stop()
                                 view.hover_player.setSource(QUrl())
+                                view.hover_player.setVideoOutput(None)
                                 players_to_wait.append(view.hover_player)
                             except Exception:
                                 pass
@@ -115,11 +116,13 @@ class SorterMoverMixin:
                         # Также берем плеер из попапа, если он открыт
                         if hasattr(view, 'large_preview_popup') and view.large_preview_popup:
                             try:
-                                p_player = view.large_preview_popup.media_player
+                                p_player = getattr(view.large_preview_popup, 'media_player', None)
                                 if p_player:
                                     p_player.stop()
                                     p_player.setSource(QUrl())
+                                    p_player.setVideoOutput(None)
                                     players_to_wait.append(p_player)
+                                view.large_preview_popup.close()
                             except Exception:
                                 pass
                                 

@@ -971,10 +971,44 @@ class FileOpsMixin(SorterMoverMixin):
         if not pairs_to_move:
             return False
 
+        try:
+            from modules.sorter.thumbnail_loader import ThumbnailLoader
+            loader = ThumbnailLoader.inst()
+            for op, _ in pairs_to_move:
+                loader.cancel_for_file(op)
+        except Exception:
+            pass
+
         self._stop_all_media_players()
         from PyQt6.QtCore import QThreadPool
-        QThreadPool.globalInstance().waitForDone(1000)
+        QThreadPool.globalInstance().waitForDone(2500)
         QApplication.processEvents()
+
+        # Предварительная проверка блокировки файлов (если файл открыт в стороннем процессе — не начинаем частичное переименование)
+        from modules.sorter.workers import is_file_locked
+        locked_files = []
+        for op, _ in pairs_to_move:
+            locked = True
+            for attempt in range(6):
+                if not is_file_locked(op):
+                    locked = False
+                    break
+                if attempt < 5:
+                    QApplication.processEvents()
+                    time.sleep(0.08)
+            if locked:
+                locked_files.append(os.path.basename(op))
+
+        if locked_files:
+            preview_list = "\n".join(f"• {name}" for name in locked_files[:10])
+            if len(locked_files) > 10:
+                preview_list += f"\n... и ещё {len(locked_files) - 10}"
+            QMessageBox.critical(
+                self,
+                AppContext.tr("err_title"),
+                f"Невозможно переименовать, так как файлы заняты другим процессом (например, открыты в плеере, браузере или Telegram):\n\n{preview_list}",
+            )
+            return False
 
         self._ignore_watcher = True
         src_norm_set = {os.path.normcase(os.path.normpath(op)) for op, _ in pairs_to_move}

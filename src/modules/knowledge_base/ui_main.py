@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from PyQt6.QtCore import QDate, QObject, QPoint, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtGui import QCursor, QDesktopServices, QIcon, QImage, QImageReader, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QDateEdit,
@@ -55,7 +55,12 @@ from modules.knowledge_base.ui_widgets import (
     format_size_short,
     middle_elide,
 )
-from modules.knowledge_base.worker_scan import KBIntakeWorker, KBRelinkScanWorker
+from modules.knowledge_base.worker_scan import (
+    KBIntakeWorker,
+    KBRelinkScanWorker,
+    KBVideoFrameWorker,
+    is_cloud_offline_file,
+)
 from modules.shared.kb_design_system import (
     COMBO_COMPACT_QSS,
     COMPACT_INPUT_QSS,
@@ -75,7 +80,8 @@ from modules.shared.kb_design_system import (
 from modules.shared.ui_components import StyledComboBox
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 from utils_common import reveal_in_explorer
-from utils_io import ensure_long_path, safe_path_exists
+from utils_extensions import IMAGE_EXTS, VIDEO_EXTS
+from utils_io import ensure_long_path, safe_path_exists, strip_long_path_prefix
 
 MONTH_NAMES = {
     "01": "01 Январь", "02": "02 Февраль", "03": "03 Март", "04": "04 Апрель",
@@ -226,7 +232,14 @@ class KnowledgeBaseModule(QWidget):
         self.sort_by = "name"
         self.view_mode = "grid"  # grid | table
         self.preview_height = 160
-        self._active_thumb_blob: Optional[bytes] = None
+        self._active_preview_pm: Optional[QPixmap] = None
+        self._active_preview_fid: Optional[str] = None
+        self._active_preview_ext: str = ""
+        self._pending_video_req: Optional[Tuple[str, str]] = None
+        self._video_frame_worker: Optional[KBVideoFrameWorker] = None
+        self._video_frame_timer = QTimer(self)
+        self._video_frame_timer.setSingleShot(True)
+        self._video_frame_timer.timeout.connect(self._start_video_frame_worker)
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
         self.quick_preview_on = True
@@ -1486,19 +1499,38 @@ class KnowledgeBaseModule(QWidget):
         self.btn_del_from_db.setVisible(show_single and bool(active.get("uuid")))
 
         if is_multi:
-            self._active_thumb_blob = None
+            self._video_frame_timer.stop()
+            self._pending_video_req = None
+            self._active_preview_fid = None
+            self._active_preview_pm = None
+            self._active_preview_ext = ""
             self.lbl_insp_name.setText(f"Выбрано файлов: {len(targets)}")
             self.lbl_insp_meta.setText("Оценка, дата и теги ниже применяются ко всей группе")
             self.insp_stars.set_rating(0)
         elif active:
-            self._active_thumb_blob = active.get("thumbnail_blob")
-            if self._active_thumb_blob:
-                pm = QPixmap()
-                pm.loadFromData(self._active_thumb_blob)
-                self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, self.preview_height - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-            else:
-                self.lbl_prev_img.clear()
-                self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
+            fid = self._file_id(active)
+            if fid != self._active_preview_fid:
+                self._video_frame_timer.stop()
+                self._pending_video_req = None
+                self._active_preview_fid = fid
+                self._active_preview_ext = active.get("ext", "").upper().lstrip(".") or "FILE"
+                self._active_preview_pm = None
+
+                fp = active.get("full_path", "")
+                ext_low = os.path.splitext(fp or active.get("file_name", ""))[1].lower()
+                if fp and safe_path_exists(fp) and not is_cloud_offline_file(fp):
+                    if ext_low in IMAGE_EXTS:
+                        self._active_preview_pm = self._load_hq_image_pixmap(fp)
+                    elif ext_low in VIDEO_EXTS:
+                        self._pending_video_req = (fid, fp)
+                        self._video_frame_timer.start(150)
+
+                if self._active_preview_pm is None and active.get("thumbnail_blob"):
+                    pm = QPixmap()
+                    if pm.loadFromData(active["thumbnail_blob"]):
+                        self._active_preview_pm = pm
+
+            self._render_inspector_preview()
             self.lbl_insp_name.setText(active.get("file_name", ""))
             res = f"{active['width']}×{active['height']}" if active.get("width") else "—"
             self.lbl_insp_meta.setText(f"{format_size_short(int(active.get('size', 0)))}  •  {res}  •  ПК: {active.get('last_seen_pc', '')}")
@@ -1509,7 +1541,11 @@ class KnowledgeBaseModule(QWidget):
                 self.desc_edit.setPlainText(active.get("description", ""))
                 self.desc_edit.blockSignals(False)
         else:
-            self._active_thumb_blob = None
+            self._video_frame_timer.stop()
+            self._pending_video_req = None
+            self._active_preview_fid = None
+            self._active_preview_pm = None
+            self._active_preview_ext = ""
             self.lbl_insp_name.setText("Выберите файл")
             self.lbl_insp_meta.setText("")
 
@@ -2598,14 +2634,70 @@ class KnowledgeBaseModule(QWidget):
                 self.intake_items = [f for f in self.intake_items if f.get("uuid") != rec["uuid"]]
             self._reload_from_db()
 
+    def _load_hq_image_pixmap(self, path: str) -> Optional[QPixmap]:
+        clean = strip_long_path_prefix(path)
+        try:
+            reader = QImageReader(clean)
+            reader.setAutoTransform(True)
+            orig = reader.size()
+            if orig.isValid() and (orig.width() > 800 or orig.height() > 800):
+                reader.setScaledSize(orig.scaled(800, 800, Qt.AspectRatioMode.KeepAspectRatio))
+            img = reader.read()
+            if not img.isNull():
+                return QPixmap.fromImage(img)
+        except Exception:
+            pass
+        try:
+            from PIL import Image, ImageOps
+
+            with Image.open(ensure_long_path(clean)) as pil_img:
+                pil_img = ImageOps.exif_transpose(pil_img)
+                pil_img.thumbnail((800, 800), Image.Resampling.LANCZOS)
+                if pil_img.mode != "RGBA":
+                    pil_img = pil_img.convert("RGBA")
+                data = pil_img.tobytes("raw", "RGBA")
+                qimg = QImage(data, pil_img.width, pil_img.height, pil_img.width * 4, QImage.Format.Format_RGBA8888).copy()
+                return QPixmap.fromImage(qimg)
+        except Exception:
+            return None
+
+    def _render_inspector_preview(self) -> None:
+        if self._active_preview_pm and not self._active_preview_pm.isNull():
+            w = max(200, self.lbl_prev_img.width() - 4 if self.lbl_prev_img.width() > 40 else 340)
+            h = max(80, self.preview_height - 4)
+            self.lbl_prev_img.setPixmap(
+                self._active_preview_pm.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            )
+        else:
+            self.lbl_prev_img.clear()
+            self.lbl_prev_img.setText(self._active_preview_ext or "FILE")
+
+    def _start_video_frame_worker(self) -> None:
+        if not self._pending_video_req:
+            return
+        fid, fp = self._pending_video_req
+        if fid != self._active_preview_fid:
+            return
+        if self._video_frame_worker and self._video_frame_worker.isRunning():
+            self._video_frame_worker.requestInterruption()
+        worker = KBVideoFrameWorker(fid, fp, self)
+        worker.frame_ready.connect(self._on_video_frame_ready)
+        self._video_frame_worker = worker
+        worker.start()
+
+    def _on_video_frame_ready(self, fid: str, data: bytes) -> None:
+        if fid != self._active_preview_fid:
+            return
+        pm = QPixmap()
+        if pm.loadFromData(data):
+            self._active_preview_pm = pm
+            self._render_inspector_preview()
+
     def _apply_preview_height(self, height: int, save_to_db: bool = True) -> None:
         h = max(100, min(420, int(height)))
         self.preview_height = h
         self.lbl_prev_img.setFixedHeight(h)
-        if self._active_thumb_blob:
-            pm = QPixmap()
-            pm.loadFromData(self._active_thumb_blob)
-            self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, h - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self._render_inspector_preview()
         if save_to_db and self.db:
             self.db.set_meta_value("preview_height", str(h))
 
@@ -2615,7 +2707,14 @@ class KnowledgeBaseModule(QWidget):
     def closeEvent(self, event) -> None:
         self._hover_open_timer.stop()
         self._hover_close_timer.stop()
+        self._video_frame_timer.stop()
         self._close_all_hover_popups()
+        if self._video_frame_worker and self._video_frame_worker.isRunning():
+            try:
+                self._video_frame_worker.requestInterruption()
+                self._video_frame_worker.wait(1000)
+            except Exception:
+                pass
         for w in list(self._workers):
             try:
                 w.requestInterruption()

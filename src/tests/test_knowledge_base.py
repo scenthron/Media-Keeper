@@ -311,6 +311,27 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.preview_height == 260
     assert widget.lbl_prev_img.height() == 260
 
+    # Проверка приоритета превью: сначала оригинал с диска (600x400), при отсутствии — мелкий thumbnail_blob (64x40)
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QImage
+    hq_img = tmp_path / "hq_photo.png"
+    QImage(600, 400, QImage.Format.Format_RGB32).save(str(hq_img))
+    tiny_buf = QBuffer()
+    tiny_buf.open(QBuffer.OpenModeFlag.WriteOnly)
+    QImage(64, 40, QImage.Format.Format_RGB32).save(tiny_buf, "PNG")
+    tiny_blob = bytes(tiny_buf.data())
+
+    widget.intake_items = [
+        {"uuid": "u-hq", "full_path": str(hq_img), "file_name": "hq_photo.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
+        {"uuid": "u-miss", "full_path": str(tmp_path / "missing.png"), "file_name": "missing.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
+    ]
+    widget._on_card_clicked("u-hq", Qt.KeyboardModifier.NoModifier)
+    assert widget._active_preview_pm is not None
+    assert widget._active_preview_pm.width() == 600
+    widget._on_card_clicked("u-miss", Qt.KeyboardModifier.NoModifier)
+    assert widget._active_preview_pm is not None
+    assert widget._active_preview_pm.width() == 64
+
     widget.close()
     widget.deleteLater()
 

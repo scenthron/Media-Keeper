@@ -6,7 +6,7 @@ import io
 import os
 import sys
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageOps
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -310,3 +310,79 @@ class KBRelinkScanWorker(QThread):
                         break
 
         self.finished_scan.emit(found, missing, candidates)
+
+
+def extract_video_frame_bytes(path: str, max_size: Tuple[int, int] = (800, 800), quality: int = 88) -> Optional[bytes]:
+    """Извлекает качественный кадр из локального видеофайла (ffmpeg с фолбэком на OpenCV)."""
+    from utils_io import strip_long_path_prefix
+
+    clean_path = strip_long_path_prefix(path)
+    try:
+        import subprocess
+        from config import AppContext
+
+        ffmpeg = AppContext.get_ffmpeg_path()
+        if ffmpeg and safe_path_exists(clean_path):
+            startupinfo = None
+            if os.name == "nt":
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            for seek in ("00:00:00.500", "00:00:00"):
+                cmd = [
+                    ffmpeg, "-y", "-ss", seek, "-i", clean_path,
+                    "-frames:v", "1", "-pix_fmt", "yuvj420p",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-",
+                ]
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, startupinfo=startupinfo)
+                try:
+                    stdout, _ = proc.communicate(timeout=4)
+                    if proc.returncode == 0 and stdout:
+                        with Image.open(io.BytesIO(stdout)) as img:
+                            thumb = img.copy()
+                            thumb.thumbnail(max_size, Image.Resampling.LANCZOS)
+                            if thumb.mode != "RGB":
+                                thumb = thumb.convert("RGB")
+                            buf = io.BytesIO()
+                            thumb.save(buf, format="JPEG", quality=quality)
+                            return buf.getvalue()
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+    except Exception:
+        pass
+
+    try:
+        import cv2
+
+        cap = cv2.VideoCapture(clean_path)
+        if cap.isOpened():
+            ret, frame = cap.read()
+            cap.release()
+            if ret and frame is not None:
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                img = Image.fromarray(rgb)
+                img.thumbnail(max_size, Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=quality)
+                return buf.getvalue()
+    except Exception:
+        pass
+    return None
+
+
+class KBVideoFrameWorker(QThread):
+    """Фоновое извлечение качественного кадра из видео для превью инспектора."""
+
+    frame_ready = pyqtSignal(str, bytes)
+
+    def __init__(self, fid: str, file_path: str, parent=None):
+        super().__init__(parent)
+        self.fid = fid
+        self.file_path = file_path
+
+    def run(self) -> None:
+        if self.isInterruptionRequested() or not self.file_path or is_cloud_offline_file(self.file_path):
+            return
+        data = extract_video_frame_bytes(self.file_path, max_size=(800, 800), quality=88)
+        if data and not self.isInterruptionRequested():
+            self.frame_ready.emit(self.fid, data)

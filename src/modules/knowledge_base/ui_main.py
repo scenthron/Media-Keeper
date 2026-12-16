@@ -695,6 +695,7 @@ class KnowledgeBaseModule(QWidget):
                 arow.addWidget(b)
             self.attr_btns[key] = seg_map
             l_attr.addLayout(arow)
+        self._refresh_attr_buttons()
 
         # 4. Оценка ★
         _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_mini_pill("Сброс", self._reset_rating_filter)])
@@ -1274,6 +1275,7 @@ class KnowledgeBaseModule(QWidget):
                 if idx >= 0:
                     self.cb_db.setCurrentIndex(idx)
         self.cb_db.blockSignals(False)
+        self._refresh_attr_buttons()
 
         if not self.db:
             self.lbl_db_note.setText("База не выбрана")
@@ -1338,23 +1340,6 @@ class KnowledgeBaseModule(QWidget):
             srow.solo_clicked.connect(lambda sk=k: self._solo_status(sk))
             self.statuses_lay.addWidget(srow)
         self.btn_toggle_statuses.setText("Скрыть все" if len(self.visible_statuses) == 3 else "Показать все")
-
-        # Разметка (атрибуты)
-        for ak, btns in self.attr_btns.items():
-            cur = self.attr_filters.get(ak, "all")
-            for mode, btn in btns.items():
-                active = (mode == cur)
-                if not active:
-                    btn.setStyleSheet(
-                        "QPushButton { background: #1e1e23; color: #9ca3af; border: 1px solid #35353c; border-radius: 5px; padding: 0 9px; font-size: 11px; } "
-                        "QPushButton:hover { color: #e5e7eb; border-color: #52525b; background: #26262c; }"
-                    )
-                elif mode == "has":
-                    btn.setStyleSheet("QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
-                elif mode == "none":
-                    btn.setStyleSheet("QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
-                else:
-                    btn.setStyleSheet("QPushButton { background: #2b3240; color: #e2e8f0; border: 1px solid #3b82f6; border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: bold; }")
 
         # Звёзды
         self.filter_stars.set_rating(0 if self.no_rating_only else self.rating_star)
@@ -2184,6 +2169,33 @@ class KnowledgeBaseModule(QWidget):
     def _toggle_all_statuses(self) -> None:
         self.visible_statuses = set() if len(self.visible_statuses) == 3 else {"new", "found", "not_found"}
         self._refresh_all_ui()
+
+    def _refresh_attr_buttons(self) -> None:
+        """Обновляет пастельную подсветку активных режимов (Все / Есть / Нет) в карточке атрибутов."""
+        for ak, btns in self.attr_btns.items():
+            cur = self.attr_filters.get(ak, "all")
+            for mode, btn in btns.items():
+                active = (mode == cur)
+                if not active:
+                    btn.setStyleSheet(
+                        "QPushButton { background: #1e1e23; color: #9ca3af; border: 1px solid #35353c; border-radius: 5px; padding: 0 9px; font-size: 11px; } "
+                        "QPushButton:hover { color: #e5e7eb; border-color: #52525b; background: #26262c; }"
+                    )
+                elif mode == "has":
+                    btn.setStyleSheet(
+                        "QPushButton { background: rgba(34, 197, 94, 40); color: #bbf7d0; border: 1px solid rgba(74, 222, 128, 140); "
+                        "border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: 600; }"
+                    )
+                elif mode == "none":
+                    btn.setStyleSheet(
+                        "QPushButton { background: rgba(239, 68, 68, 40); color: #fecaca; border: 1px solid rgba(248, 113, 113, 140); "
+                        "border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: 600; }"
+                    )
+                else:
+                    btn.setStyleSheet(
+                        "QPushButton { background: rgba(59, 130, 246, 38); color: #bfdbfe; border: 1px solid rgba(96, 165, 250, 140); "
+                        "border-radius: 5px; padding: 0 9px; font-size: 11px; font-weight: 600; }"
+                    )
 
     def _set_attr_filter(self, key: str, mode: str) -> None:
         self.attr_filters[key] = mode

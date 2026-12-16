@@ -147,7 +147,8 @@ class KnowledgeBaseModule(QWidget):
         self.filter_mode = "types"  # types | exts
         self.active_types: Set[str] = {"image", "video", "audio", "other"}
         self.active_exts: Set[str] = set()
-        self.visible_statuses: Set[str] = {"found", "not_found", "untagged"}
+        self.visible_statuses: Set[str] = {"new", "found", "not_found"}
+        self.attr_filters: Dict[str, str] = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
         self.rating_op = "="
         self.rating_star = 0
         self.no_rating_only = False
@@ -590,12 +591,32 @@ class KnowledgeBaseModule(QWidget):
         hint_dir.setStyleSheet("color: #7c8591; font-size: 10px; border: 1px dashed #3f3f46; border-radius: 4px; padding: 3px; background: rgba(255,255,255,5);")
         l_sc.addWidget(hint_dir)
 
-        # 3. Статусы
+        # 3. Физический статус (БД и ПК)
         self.btn_toggle_statuses = self._mk_mini_pill("Скрыть все", self._toggle_all_statuses)
-        _, l_st = self._mk_left_card("Статус разбора", [self.btn_toggle_statuses])
+        _, l_st = self._mk_left_card("Статус (БД и ПК)", [self.btn_toggle_statuses])
         self.statuses_lay = QVBoxLayout()
         self.statuses_lay.setSpacing(4)
         l_st.addLayout(self.statuses_lay)
+
+        # 3.5. Фильтр заполненности атрибутов (Все / Есть / Нет)
+        _, l_attr = self._mk_left_card("Разметка (атрибуты)", [self._mk_mini_pill("Сброс", self._reset_attr_filters)])
+        self.attr_btns: Dict[str, Dict[str, QPushButton]] = {}
+        for key, title in [("tags", "Теги"), ("rating", "Оценка ★"), ("date", "Дата"), ("desc", "Заметка")]:
+            arow = QHBoxLayout()
+            arow.setSpacing(4)
+            lbl_a = QLabel(title)
+            lbl_a.setStyleSheet("color: #d1d5db; font-size: 11.5px; border: none; background: transparent;")
+            arow.addWidget(lbl_a, 1)
+            seg_map: Dict[str, QPushButton] = {}
+            for mode, m_lbl in [("all", "Все"), ("has", "Есть"), ("none", "Нет")]:
+                b = QPushButton(m_lbl)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setFixedHeight(20)
+                b.clicked.connect(lambda _=False, ak=key, am=mode: self._set_attr_filter(ak, am))
+                seg_map[mode] = b
+                arow.addWidget(b)
+            self.attr_btns[key] = seg_map
+            l_attr.addLayout(arow)
 
         # 4. Оценка ★
         _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_mini_pill("Сброс", self._reset_rating_filter)])
@@ -879,15 +900,15 @@ class KnowledgeBaseModule(QWidget):
         if offline_cnt > 0:
             DarkConfirmDialog(
                 "Облачные файлы (OFFLINE)",
-                f"Обнаружено {offline_cnt} файлов со статусом «только в облаке». Для них не вычислялся MD5, чтобы не запускать фоновое скачивание.",
+                f"Обнаружено {offline_cnt} файлов со статусом «только в облаке». Для них не вычислялся хэш, чтобы не запускать фоновое скачивание.",
                 ok_text="Понятно",
                 parent=self,
             ).exec()
 
-        by_md5 = {f["md5"]: f for f in self.files_cache if f.get("md5")}
+        by_hash = {f["fast_hash"]: f for f in self.files_cache if f.get("fast_hash")}
         intake_list = []
         for it in items:
-            matched = by_md5.get(it["md5"]) if it.get("md5") else None
+            matched = by_hash.get(it["fast_hash"]) if it.get("fast_hash") else None
             if matched:
                 intake_list.append(matched)
             else:
@@ -931,11 +952,11 @@ class KnowledgeBaseModule(QWidget):
         return f.get("uuid") or f.get("full_path", "")
 
     def _get_file_status(self, f: Dict[str, Any]) -> str:
+        if not f.get("uuid"):
+            return "new"
         if f.get("status") == "missing":
             return "not_found"
-        if f.get("tags"):
-            return "found"
-        return "untagged"
+        return "found"
 
     def _get_date_parts(self, f: Dict[str, Any]) -> tuple:
         if self.date_field == "added":
@@ -959,6 +980,25 @@ class KnowledgeBaseModule(QWidget):
                 if f.get("ext", "") not in self.active_exts:
                     continue
             if self._get_file_status(f) not in self.visible_statuses:
+                continue
+
+            if self.attr_filters["tags"] == "has" and not f.get("tags"):
+                continue
+            if self.attr_filters["tags"] == "none" and f.get("tags"):
+                continue
+            r_val = int(f.get("rating", 0) or 0)
+            if self.attr_filters["rating"] == "has" and r_val == 0:
+                continue
+            if self.attr_filters["rating"] == "none" and r_val > 0:
+                continue
+            if self.attr_filters["date"] == "has" and not f.get("event_year"):
+                continue
+            if self.attr_filters["date"] == "none" and f.get("event_year"):
+                continue
+            has_desc = bool((f.get("description") or "").strip())
+            if self.attr_filters["desc"] == "has" and not has_desc:
+                continue
+            if self.attr_filters["desc"] == "none" and has_desc:
                 continue
 
             dy, dm, dd = self._get_date_parts(f)
@@ -1104,10 +1144,22 @@ class KnowledgeBaseModule(QWidget):
         elif self.rating_star > 0:
             self.chips_flow.addWidget(self._mk_pill(f"{self.rating_op} {self.rating_star}★ ×", self._reset_rating_filter))
 
-        if self.year_filter != "all" or self.date_from or self.date_to:
+        if self.date_from or self.date_to or self.year_filter != "all":
             pref = {"added": "📥 В БД:", "file": "🕒 Файл:", "event": "📅"}.get(self.date_field, "📅")
             lbl = f"{self.date_from or '...'}..{self.date_to or '...'}" if (self.date_from or self.date_to) else f"{self.year_filter}"
             self.chips_flow.addWidget(self._mk_pill(f"{pref} {lbl} ×", self._reset_date_filter))
+
+        attr_labels = {"tags": "Теги", "rating": "★", "date": "Дата", "desc": "Заметка"}
+        for ak, albl in attr_labels.items():
+            mode = self.attr_filters.get(ak, "all")
+            if mode == "has":
+                b = self._mk_pill(f"{albl}: Есть ×", lambda _k=ak: self._set_attr_filter(_k, "all"))
+                b.setStyleSheet("background: #14532d; color: #dcfce7; border: 1px solid #22c55e; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+                self.chips_flow.addWidget(b)
+            elif mode == "none":
+                b = self._mk_pill(f"{albl}: Нет ×", lambda _k=ak: self._set_attr_filter(_k, "all"))
+                b.setStyleSheet("background: #450a0a; color: #fecaca; border: 1px solid #ef4444; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+                self.chips_flow.addWidget(b)
 
     def _refresh_left_panel(self) -> None:
         self.btn_remove_db.setEnabled(self.db is not None)
@@ -1170,16 +1222,16 @@ class KnowledgeBaseModule(QWidget):
             lbl_e.setStyleSheet("color: #666; font-size: 11px; border: none;")
             self.roots_lay.addWidget(lbl_e)
 
-        # Статусы
+        # Статусы (БД и ПК)
         self._clear_layout(self.statuses_lay)
-        cnts = {"found": 0, "not_found": 0, "untagged": 0}
+        cnts = {"found": 0, "new": 0, "not_found": 0}
         status_pool = self.intake_items if self.intake_items is not None else self.files_cache
         for f in status_pool:
             cnts[self._get_file_status(f)] += 1
         status_defs = [
-            ("found", "#22c55e", "Найден (в БД + на ПК)"),
-            ("not_found", "#f97316", "Не найден (только в БД)"),
-            ("untagged", "#eab308", "Без тегов (в БД)"),
+            ("found", "#22c55e", "В БД + на ПК"),
+            ("new", "#9ca3af", "Новый (не в БД)"),
+            ("not_found", "#f97316", "Только в БД (потерян)"),
         ]
         for k, dot_col, title in status_defs:
             on = k in self.visible_statuses
@@ -1188,6 +1240,20 @@ class KnowledgeBaseModule(QWidget):
             srow.solo_clicked.connect(lambda sk=k: self._solo_status(sk))
             self.statuses_lay.addWidget(srow)
         self.btn_toggle_statuses.setText("Скрыть все" if len(self.visible_statuses) == 3 else "Показать все")
+
+        # Разметка (атрибуты)
+        for ak, btns in self.attr_btns.items():
+            cur = self.attr_filters.get(ak, "all")
+            for mode, btn in btns.items():
+                active = (mode == cur)
+                if not active:
+                    btn.setStyleSheet("QPushButton { background: #1e1e23; color: #888; border: 1px solid #333; border-radius: 5px; font-size: 11px; } QPushButton:hover { color: #ccc; border-color: #555; }")
+                elif mode == "has":
+                    btn.setStyleSheet("QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 5px; font-size: 11px; font-weight: bold; }")
+                elif mode == "none":
+                    btn.setStyleSheet("QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 5px; font-size: 11px; font-weight: bold; }")
+                else:
+                    btn.setStyleSheet("QPushButton { background: #2b3240; color: #e2e8f0; border: 1px solid #3b82f6; border-radius: 5px; font-size: 11px; font-weight: bold; }")
 
         # Звёзды
         self.filter_stars.set_rating(0 if self.no_rating_only else self.rating_star)
@@ -1277,7 +1343,7 @@ class KnowledgeBaseModule(QWidget):
                 fid = self._file_id(f)
                 self.table_view.setItem(r, 0, QTableWidgetItem(f.get("file_name", "")))
                 st = self._get_file_status(f)
-                st_txt = "🟢 Найден" if st == "found" else ("👻 Не найден" if st == "not_found" else "🟡 Без тегов")
+                st_txt = "🟢 В БД + на ПК" if st == "found" else ("🟠 Только в БД" if st == "not_found" else "⚪ Новый")
                 self.table_view.setItem(r, 1, QTableWidgetItem(st_txt))
                 self.table_view.setItem(r, 2, QTableWidgetItem(format_size_short(int(f.get("size", 0)))))
                 ev = "-".join(p for p in [f.get("event_year", ""), f.get("event_month", ""), f.get("event_day", "")] if p)
@@ -1982,7 +2048,15 @@ class KnowledgeBaseModule(QWidget):
         self._refresh_all_ui()
 
     def _toggle_all_statuses(self) -> None:
-        self.visible_statuses = set() if len(self.visible_statuses) == 3 else {"found", "not_found", "untagged"}
+        self.visible_statuses = set() if len(self.visible_statuses) == 3 else {"new", "found", "not_found"}
+        self._refresh_all_ui()
+
+    def _set_attr_filter(self, key: str, mode: str) -> None:
+        self.attr_filters[key] = mode
+        self._refresh_all_ui()
+
+    def _reset_attr_filters(self) -> None:
+        self.attr_filters = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
         self._refresh_all_ui()
 
     def _on_rating_op_changed(self) -> None:
@@ -2094,7 +2168,8 @@ class KnowledgeBaseModule(QWidget):
         self.inp_search.clear()
         self.filter_mode = "types"
         self.active_types = {"image", "video", "audio", "other"}
-        self.visible_statuses = {"found", "not_found", "untagged"}
+        self.visible_statuses = {"new", "found", "not_found"}
+        self.attr_filters = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
         self.selected_tags.clear()
         self.negated_tags.clear()
         self.selected_hashtags.clear()
@@ -2125,6 +2200,7 @@ class KnowledgeBaseModule(QWidget):
                 "date_from": self.date_from,
                 "date_to": self.date_to,
                 "search": self.search_text,
+                "attr_filters": dict(self.attr_filters),
             }
             self.db.save_filter(dlg.value_text(), q)
             self._refresh_left_panel()
@@ -2145,6 +2221,11 @@ class KnowledgeBaseModule(QWidget):
         self.day_filter = q.get("day", "all")
         self.date_from = q.get("date_from", "")
         self.date_to = q.get("date_to", "")
+        saved_attr = q.get("attr_filters") or {}
+        self.attr_filters = {
+            k: saved_attr.get(k, "all") if saved_attr.get(k) in ("all", "has", "none") else "all"
+            for k in ("tags", "rating", "date", "desc")
+        }
         self.inp_date_from.set_iso_value(self.date_from)
         self.inp_date_to.set_iso_value(self.date_to)
         self.inp_search.setText(q.get("search", ""))

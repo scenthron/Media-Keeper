@@ -96,7 +96,6 @@ class KnowledgeBaseDB:
 
             CREATE TABLE IF NOT EXISTS files (
                 uuid TEXT PRIMARY KEY,
-                md5 TEXT,
                 fast_hash TEXT,
                 size INTEGER NOT NULL DEFAULT 0,
                 width INTEGER NOT NULL DEFAULT 0,
@@ -186,7 +185,7 @@ class KnowledgeBaseDB:
                 undone INTEGER NOT NULL DEFAULT 0
             );
 
-            CREATE INDEX IF NOT EXISTS idx_files_md5 ON files(md5);
+            CREATE INDEX IF NOT EXISTS idx_files_fast_hash ON files(fast_hash);
             CREATE INDEX IF NOT EXISTS idx_files_size ON files(size);
             CREATE INDEX IF NOT EXISTS idx_files_added ON files(added_at);
             """
@@ -364,8 +363,8 @@ class KnowledgeBaseDB:
             existing = None
             if record.get("uuid"):
                 existing = conn.execute("SELECT uuid FROM files WHERE uuid = ?;", (record["uuid"],)).fetchone()
-            elif record.get("md5"):
-                existing = conn.execute("SELECT uuid FROM files WHERE md5 = ?;", (record["md5"],)).fetchone()
+            elif record.get("fast_hash"):
+                existing = conn.execute("SELECT uuid FROM files WHERE fast_hash = ?;", (record["fast_hash"],)).fetchone()
             if existing:
                 file_uuid = existing["uuid"]
                 conn.execute(
@@ -399,14 +398,13 @@ class KnowledgeBaseDB:
                 conn.execute(
                     """
                     INSERT INTO files(
-                        uuid, md5, fast_hash, size, width, height, duration_sec, mime_type, ext,
+                        uuid, fast_hash, size, width, height, duration_sec, mime_type, ext,
                         file_name, last_seen_pc, status, rating, event_year, event_month, event_day,
                         description, file_modified_at, media_taken_at, thumbnail_blob, added_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     (
                         file_uuid,
-                        record.get("md5"),
                         record.get("fast_hash"),
                         int(record.get("size", 0)),
                         int(record.get("width", 0)),
@@ -467,7 +465,7 @@ class KnowledgeBaseDB:
                 out.append(
                     {
                         "uuid": r["uuid"],
-                        "md5": r["md5"],
+                        "fast_hash": r["fast_hash"],
                         "size": r["size"],
                         "width": r["width"],
                         "height": r["height"],

@@ -104,7 +104,7 @@ def test_normalized_directories_and_file_crud(tmp_path):
 
     uid1 = db.upsert_file(
         {
-            "md5": "hash1",
+            "fast_hash": "hash1",
             "size": 100,
             "mime_type": "image",
             "ext": "jpg",
@@ -117,7 +117,7 @@ def test_normalized_directories_and_file_crud(tmp_path):
     )
     uid2 = db.upsert_file(
         {
-            "md5": "hash2",
+            "fast_hash": "hash2",
             "size": 200,
             "mime_type": "image",
             "ext": "jpg",
@@ -161,7 +161,7 @@ def test_tags_subgroups_and_saved_filters_cascade(tmp_path):
     tid1 = db.create_tag(gid, "Париж", icon="🗼", style="background:#ec4899", subgroup_uuid=sgid)
     tid2 = db.create_tag(gid, "Рим", icon="🏛", style="background:#f59e0b")
 
-    fuid = db.upsert_file({"md5": "h1", "file_name": "trip.jpg", "full_path": str(tmp_path / "trip.jpg")})
+    fuid = db.upsert_file({"fast_hash": "h1", "file_name": "trip.jpg", "full_path": str(tmp_path / "trip.jpg")})
     db.assign_tag([fuid], tid1)
     db.assign_tag([fuid], tid2)
 
@@ -270,12 +270,22 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.active_file_uuid == widget.intake_items[2]["uuid"]
     assert widget.lbl_insp_name.text() == "m2.jpg"
 
-    # В режиме разбора глазик статуса должен скрывать размеченные (зелёные) файлы
+    # В режиме разбора глазик статуса должен скрывать файлы в БД (found), а attr_filters фильтровать по атрибутам
     assert len(widget._get_filtered_files()) == 4
     widget._toggle_status_eye("found")
     filtered_after_hide = widget._get_filtered_files()
     assert len(filtered_after_hide) == 3
     assert all(f["file_name"] != "m2.jpg" for f in filtered_after_hide)
+    widget._toggle_status_eye("found")
+
+    # Проверка фильтров атрибутов (Есть заметка + Нет тегов)
+    widget.intake_items[0]["description"] = "Заметка без тегов"
+    widget._set_attr_filter("desc", "has")
+    widget._set_attr_filter("tags", "none")
+    attr_res = widget._get_filtered_files()
+    assert [f["file_name"] for f in attr_res] == ["m0.jpg"]
+    widget._reset_attr_filters()
+    assert len(widget._get_filtered_files()) == 4
 
     # Проверка кнопки "Из файла" и восстановления комбобоксов даты при переключении файлов
     widget.intake_items[1]["file_modified_at"] = "2025-09-15"

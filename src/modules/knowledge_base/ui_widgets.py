@@ -298,8 +298,9 @@ class KBFileCardWidget(QFrame):
         lay.addWidget(thumb)
 
         is_missing = self._is_missing
+        in_db = bool(file_rec.get("uuid"))
         # Бейджи поверх превью (как в Сортировщике)
-        st_color = "#f97316" if is_missing else ("#22c55e" if file_rec.get("tags") else "#eab308")
+        st_color = "#f97316" if is_missing else ("#22c55e" if in_db else "#9ca3af")
         dot = QFrame(thumb)
         dot.setFixedSize(11, 11)
         dot.move(6, 6)

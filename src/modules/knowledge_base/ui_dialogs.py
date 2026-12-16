@@ -428,8 +428,8 @@ class DatabaseEditorDialog(QDialog):
             st = "Не найден" if f["status"] == "missing" else "Активен"
             self.table.setItem(row, 1, QTableWidgetItem(f"{f['file_name']} ({st})"))
             passport = []
-            if f.get("md5"):
-                passport.append("MD5")
+            if f.get("fast_hash"):
+                passport.append("Хэш")
             if f.get("thumbnail_blob"):
                 passport.append("Превью")
             if f.get("width"):
@@ -439,7 +439,7 @@ class DatabaseEditorDialog(QDialog):
             blob_len = len(f.get("thumbnail_blob") or b"")
             txt_len = sum(
                 len(str(f.get(k) or "").encode("utf-8"))
-                for k in ("uuid", "md5", "fast_hash", "file_name", "ext", "description", "full_path", "last_seen_pc")
+                for k in ("uuid", "fast_hash", "file_name", "ext", "description", "full_path", "last_seen_pc")
             )
             db_bytes = blob_len + txt_len + 64
             db_weight = f"{db_bytes / 1024:.1f} КБ" if db_bytes >= 1024 else f"{db_bytes} Б"

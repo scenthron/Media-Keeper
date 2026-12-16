@@ -186,7 +186,6 @@ def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[
         "width": 0,
         "height": 0,
         "duration_sec": 0.0,
-        "md5": None,
         "fast_hash": None,
         "thumbnail_blob": None,
         "is_offline": offline,
@@ -195,9 +194,7 @@ def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[
         return rec
 
     try:
-        fh = compute_fast_hash(norm)
-        rec["fast_hash"] = fh
-        rec["md5"] = fh
+        rec["fast_hash"] = compute_fast_hash(norm)
     except Exception:
         pass
 
@@ -301,10 +298,9 @@ class KBRelinkScanWorker(QThread):
                     if is_cloud_offline_file(cand_path):
                         candidates.append({"file": m, "candidate_path": cand_path, "reason": "Размер совпал (облачный)"})
                         break
-                    if m.get("fast_hash") or m.get("md5"):
-                        target_h = m.get("fast_hash") or m.get("md5")
+                    if m.get("fast_hash"):
                         try:
-                            if compute_fast_hash(cand_path) == target_h:
+                            if compute_fast_hash(cand_path) == m["fast_hash"]:
                                 candidates.append({"file": m, "candidate_path": cand_path, "reason": "Хэш и размер совпали"})
                                 break
                         except Exception:

@@ -5,8 +5,8 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QDate, QPoint, QSize, Qt, QUrl
-from PyQt6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtCore import QDate, QPoint, QSize, Qt, QTimer, QUrl
+from PyQt6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QDateEdit,
@@ -170,7 +170,11 @@ class KnowledgeBaseModule(QWidget):
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
         self.quick_preview_on = False
-        self.quick_preview_size = (380, 280)
+        self.quick_preview_size = (640, 520)
+        self._large_popup = None
+        self._hover_close_timer = QTimer(self)
+        self._hover_close_timer.setSingleShot(True)
+        self._hover_close_timer.timeout.connect(self._check_close_hover_popup)
 
         self.active_file_uuid: Optional[str] = None
         self.multi_select: Set[str] = set()
@@ -1276,7 +1280,7 @@ class KnowledgeBaseModule(QWidget):
             card.exclude_requested.connect(self._exclude_file)
             card.overflow_clicked.connect(self._open_tags_popover)
             card.hover_entered.connect(self._on_card_hover)
-            card.hover_left.connect(self.quick_popup.hide)
+            card.hover_left.connect(self._on_card_hover_left)
             self.grid_flow.addWidget(card)
         self.grid_flow.invalidate()
         self.grid_flow.activate()
@@ -2117,8 +2121,31 @@ class KnowledgeBaseModule(QWidget):
     def _toggle_quick_preview(self) -> None:
         self.quick_preview_on = not self.quick_preview_on
         if not self.quick_preview_on:
-            self.quick_popup.hide()
+            self._close_all_hover_popups()
         self.btn_quick_prev.setStyleSheet(self._pill_qss(self.quick_preview_on))
+
+    def _close_all_hover_popups(self) -> None:
+        self.quick_popup.hide()
+        if self._large_popup is not None:
+            try:
+                self._large_popup.close()
+            except Exception:
+                pass
+            self._large_popup = None
+
+    def _on_card_hover_left(self) -> None:
+        self._hover_close_timer.start(180)
+
+    def _check_close_hover_popup(self) -> None:
+        pos = QCursor.pos()
+        if self._large_popup is not None:
+            try:
+                if self._large_popup.isVisible() and self._large_popup.geometry().contains(pos):
+                    self._hover_close_timer.start(180)
+                    return
+            except Exception:
+                pass
+        self._close_all_hover_popups()
 
     def _open_qp_settings(self) -> None:
         dlg = QuickPreviewSettingsDialog(*self.quick_preview_size, parent=self)
@@ -2128,10 +2155,35 @@ class KnowledgeBaseModule(QWidget):
     def _on_card_hover(self, fid: str, global_pos: QPoint) -> None:
         if not self.quick_preview_on:
             return
+        self._hover_close_timer.stop()
         pool = self._get_filtered_files()
         rec = next((f for f in pool if self._file_id(f) == fid), None)
-        if rec:
-            self.quick_popup.show_file(rec, global_pos, *self.quick_preview_size)
+        if not rec:
+            return
+        fp = rec.get("full_path", "")
+        pw, ph = self.quick_preview_size
+        if fp and safe_path_exists(fp):
+            try:
+                from modules.sorter.ui_preview_popup import LargePreviewPopup
+
+                self._close_all_hover_popups()
+                popup = LargePreviewPopup(fp, main_app=None, parent=self.window())
+                popup.setFixedSize(pw, ph)
+                x, y = global_pos.x(), global_pos.y()
+                scr = QApplication.screenAt(global_pos) or QApplication.primaryScreen()
+                if scr:
+                    ag = scr.availableGeometry()
+                    if x + pw > ag.right():
+                        x = max(ag.left(), global_pos.x() - 192 - pw - 16)
+                    if y + ph > ag.bottom():
+                        y = max(ag.top(), ag.bottom() - ph - 8)
+                popup.move(x, y)
+                popup.show()
+                self._large_popup = popup
+                return
+            except Exception:
+                pass
+        self.quick_popup.show_file(rec, global_pos, pw, ph)
 
     def _on_card_clicked(self, fid: str, mods) -> None:
         if (mods & Qt.KeyboardModifier.ShiftModifier) and self.active_file_uuid:

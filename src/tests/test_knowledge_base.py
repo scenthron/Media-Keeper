@@ -5,6 +5,7 @@ import sqlite3
 import time
 
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from modules.knowledge_base.db_schema import (
@@ -221,17 +222,24 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.known_dbs == []
     assert os.path.exists(str(db_file))
 
-    # Проверка отсутствия наложения карточек в FlowLayout при добавлении 7 файлов
+    # Проверка отсутствия наложения карточек в FlowLayout и переключения активной карточки в режиме разбора
     widget.resize(1200, 800)
     widget.show()
     widget.intake_items = [
-        {"uuid": f"u{i}", "file_name": f"f{i}.jpg", "size": 100, "mime_type": "image", "ext": ".jpg", "tags": []}
+        {"uuid": "", "full_path": f"C:/tmp/f{i}.jpg", "file_name": f"f{i}.jpg", "size": 100, "mime_type": "image", "ext": ".jpg", "tags": []}
         for i in range(7)
     ]
-    widget._refresh_grid()
+    widget.active_file_uuid = "C:/tmp/f0.jpg"
+    widget._refresh_all_ui()
     qapp.processEvents()
     positions = [widget.grid_flow.itemAt(i).widget().pos() for i in range(7)]
     assert len({(p.x(), p.y()) for p in positions}) == 7
+
+    second_card = widget.grid_flow.itemAt(1).widget()
+    assert second_card.file_uuid == "C:/tmp/f1.jpg"
+    widget._on_card_clicked(second_card.file_uuid, Qt.KeyboardModifier.NoModifier)
+    assert widget.active_file_uuid == "C:/tmp/f1.jpg"
+    assert widget.lbl_insp_name.text() == "f1.jpg"
 
     widget.close()
     widget.deleteLater()

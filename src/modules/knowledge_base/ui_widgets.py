@@ -271,7 +271,7 @@ class KBFileCardWidget(QFrame):
         parent=None,
     ):
         super().__init__(parent)
-        self.file_uuid = file_rec["uuid"]
+        self.file_uuid = file_rec.get("uuid") or file_rec.get("full_path") or ""
         self.setObjectName("fileCard")
         self.setFixedSize(192, 212)
         self.setCursor(Qt.CursorShape.PointingHandCursor)

@@ -269,6 +269,21 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert len(filtered_after_hide) == 3
     assert all(f["file_name"] != "m2.jpg" for f in filtered_after_hide)
 
+    # Проверка кнопки "Из файла" и восстановления комбобоксов даты при переключении файлов
+    widget.intake_items[1]["file_modified_at"] = "2025-09-15"
+    widget._on_card_clicked("C:/tmp/m1.jpg", Qt.KeyboardModifier.NoModifier)
+    widget._copy_date_from_file_btn()
+    m1_uuid = widget.intake_items[1]["uuid"]
+    assert widget.cb_ev_year.currentData() == "2025"
+    assert widget.cb_ev_month.currentData() == "09"
+    assert widget.cb_ev_day.currentData() == "15"
+    widget._on_card_clicked("C:/tmp/m0.jpg", Qt.KeyboardModifier.NoModifier)
+    assert widget.cb_ev_year.currentData() == ""
+    widget._on_card_clicked(m1_uuid, Qt.KeyboardModifier.NoModifier)
+    assert widget.cb_ev_year.currentData() == "2025"
+    assert widget.cb_ev_month.currentData() == "09"
+    assert widget.cb_ev_day.currentData() == "15"
+
     widget.close()
     widget.deleteLater()
 

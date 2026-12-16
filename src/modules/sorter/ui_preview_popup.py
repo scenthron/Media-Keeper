@@ -883,7 +883,7 @@ class LargePreviewPopup(QDialog):
         
         self.btn_settings.clicked.connect(self.toggle_size_settings_popup)
 
-        if self.main_app and hasattr(self.main_app, 'viewer'):
+        if self.main_app and hasattr(self.main_app, 'viewer') and hasattr(self.main_app.viewer, 'selection_changed'):
             self.main_app.viewer.selection_changed.connect(self.update_select_button_state)
             self.update_select_button_state()
         self.btn_select_file.clicked.connect(self.on_select_clicked)

@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QDate, QPoint, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QDate, QObject, QPoint, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -706,18 +706,25 @@ class KnowledgeBaseModule(QWidget):
         dt_box = QHBoxLayout()
         dt_box.setSpacing(4)
         self.cb_ev_year = StyledComboBox()
-        self.cb_ev_year.setFixedWidth(74)
         self.cb_ev_month = StyledComboBox()
-        self.cb_ev_month.setMinimumWidth(0)
-        self.cb_ev_month.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_ev_day = StyledComboBox()
-        self.cb_ev_day.setFixedWidth(60)
+        ev_combo_qss = (
+            "QComboBox { background: #333333; color: #cccccc; border: 1px solid #4b4b4b; border-radius: 4px; "
+            "padding: 3px 26px 3px 10px; font-size: 11.5px; min-height: 22px; } "
+            "QComboBox:hover { background: #404044; color: #ffffff; } "
+            "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }"
+        )
+        for cb in (self.cb_ev_year, self.cb_ev_month, self.cb_ev_day):
+            cb.setSizeAdjustPolicy(StyledComboBox.SizeAdjustPolicy.AdjustToContents)
+            cb.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            cb.setStyleSheet(ev_combo_qss)
         self.cb_ev_year.currentIndexChanged.connect(self._on_ev_year_changed)
         self.cb_ev_month.currentIndexChanged.connect(self._on_ev_month_changed)
         self.cb_ev_day.currentIndexChanged.connect(self._on_ev_day_changed)
         dt_box.addWidget(self.cb_ev_year)
-        dt_box.addWidget(self.cb_ev_month, 1)
+        dt_box.addWidget(self.cb_ev_month)
         dt_box.addWidget(self.cb_ev_day)
+        dt_box.addStretch()
         dt_box.addWidget(self._mk_mini_pill("Из файла", self._copy_date_from_file_btn, "Взять дату из EXIF / файла"))
         btn_clr_dt = self._mk_mini_pill("×", self._clear_target_date, "Очистить дату")
         btn_clr_dt.setFixedSize(22, 22)
@@ -1480,14 +1487,17 @@ class KnowledgeBaseModule(QWidget):
         return ch
 
     def _populate_event_date_combos(self, active: Optional[Dict[str, Any]]) -> None:
-        ey = active.get("event_year", "") if active else ""
-        em = active.get("event_month", "") if active else ""
-        ed = active.get("event_day", "") if active else ""
+        ey = str(active.get("event_year", "") or "") if active else ""
+        em = str(active.get("event_month", "") or "") if active else ""
+        ed = str(active.get("event_day", "") or "") if active else ""
 
         self.cb_ev_year.blockSignals(True)
         self.cb_ev_year.clear()
         self.cb_ev_year.addItem("Год", "")
-        for y in [str(yr) for yr in range(datetime.now().year, 1989, -1)]:
+        years_list = [str(yr) for yr in range(datetime.now().year, 1989, -1)]
+        if ey and ey not in years_list:
+            years_list.insert(0, ey)
+        for y in years_list:
             self.cb_ev_year.addItem(y, y)
         yi = self.cb_ev_year.findData(ey)
         self.cb_ev_year.setCurrentIndex(yi if yi >= 0 else 0)
@@ -2166,15 +2176,28 @@ class KnowledgeBaseModule(QWidget):
         w = int(cfg.get("hover_popup_w", 640))
         h = int(cfg.get("hover_popup_h", 520))
 
-        class _ViewerProxy:
-            def __init__(self):
+        class _ViewerProxy(QObject):
+            selection_changed = pyqtSignal()
+
+            def __init__(self, parent=None):
+                super().__init__(parent)
                 self.popup_size = QSize(w, h)
+                self.file_rotations = {}
+
+            def is_file_selected(self, _path: str) -> bool:
+                return False
+
+            def select_file_from_preview(self, _path: str) -> None:
+                pass
+
+            def update_item_preview(self, _path: str) -> None:
+                pass
 
         class _HostProxy:
             def __init__(self, parent_widget, config_dict):
                 self._w = parent_widget
                 self.config = config_dict
-                self.viewer = _ViewerProxy()
+                self.viewer = _ViewerProxy(parent_widget)
 
             def geometry(self):
                 return self._w.window().geometry()
@@ -2218,6 +2241,7 @@ class KnowledgeBaseModule(QWidget):
         pw = host.viewer.popup_size.width()
         ph = host.viewer.popup_size.height()
         if fp and safe_path_exists(fp):
+            popup = None
             try:
                 from modules.sorter.ui_preview_popup import LargePreviewPopup
 
@@ -2239,6 +2263,12 @@ class KnowledgeBaseModule(QWidget):
             except Exception as exc:
                 import logging
                 logging.exception(f"LargePreviewPopup error for {fp}: {exc}")
+                if popup is not None:
+                    try:
+                        popup.cleanup()
+                        popup.close()
+                    except Exception:
+                        pass
         self.quick_popup.show_file(rec, global_pos, pw, ph)
 
     def _on_card_clicked(self, fid: str, mods) -> None:

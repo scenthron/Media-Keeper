@@ -706,17 +706,18 @@ class KnowledgeBaseModule(QWidget):
         dt_box = QHBoxLayout()
         dt_box.setSpacing(4)
         self.cb_ev_year = StyledComboBox()
+        self.cb_ev_year.setFixedWidth(74)
         self.cb_ev_month = StyledComboBox()
+        self.cb_ev_month.setMinimumWidth(0)
+        self.cb_ev_month.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_ev_day = StyledComboBox()
-        for cb in (self.cb_ev_year, self.cb_ev_month, self.cb_ev_day):
-            cb.setMinimumWidth(0)
-            cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.cb_ev_day.setFixedWidth(60)
         self.cb_ev_year.currentIndexChanged.connect(self._on_ev_year_changed)
         self.cb_ev_month.currentIndexChanged.connect(self._on_ev_month_changed)
         self.cb_ev_day.currentIndexChanged.connect(self._on_ev_day_changed)
-        dt_box.addWidget(self.cb_ev_year, 4)
-        dt_box.addWidget(self.cb_ev_month, 4)
-        dt_box.addWidget(self.cb_ev_day, 3)
+        dt_box.addWidget(self.cb_ev_year)
+        dt_box.addWidget(self.cb_ev_month, 1)
+        dt_box.addWidget(self.cb_ev_day)
         dt_box.addWidget(self._mk_mini_pill("Из файла", self._copy_date_from_file_btn, "Взять дату из EXIF / файла"))
         btn_clr_dt = self._mk_mini_pill("×", self._clear_target_date, "Очистить дату")
         btn_clr_dt.setFixedSize(22, 22)
@@ -927,10 +928,9 @@ class KnowledgeBaseModule(QWidget):
         return (f.get("event_year", ""), f.get("event_month", ""), f.get("event_day", ""))
 
     def _get_filtered_files(self, skip_tags: bool = False) -> List[Dict[str, Any]]:
-        if self.intake_items is not None:
-            return list(self.intake_items)
+        source = self.intake_items if self.intake_items is not None else self.files_cache
         out = []
-        for f in self.files_cache:
+        for f in source:
             if self.filter_mode == "types":
                 if f.get("mime_type", "other") not in self.active_types:
                     continue
@@ -1136,7 +1136,8 @@ class KnowledgeBaseModule(QWidget):
         # Статусы
         self._clear_layout(self.statuses_lay)
         cnts = {"found": 0, "not_found": 0, "untagged": 0}
-        for f in self.files_cache:
+        status_pool = self.intake_items if self.intake_items is not None else self.files_cache
+        for f in status_pool:
             cnts[self._get_file_status(f)] += 1
         status_defs = [
             ("found", "#22c55e", "Найден (в БД + на ПК)"),

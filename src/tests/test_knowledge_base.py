@@ -262,6 +262,13 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.active_file_uuid == widget.intake_items[2]["uuid"]
     assert widget.lbl_insp_name.text() == "m2.jpg"
 
+    # В режиме разбора глазик статуса должен скрывать размеченные (зелёные) файлы
+    assert len(widget._get_filtered_files()) == 4
+    widget._toggle_status_eye("found")
+    filtered_after_hide = widget._get_filtered_files()
+    assert len(filtered_after_hide) == 3
+    assert all(f["file_name"] != "m2.jpg" for f in filtered_after_hide)
+
     widget.close()
     widget.deleteLater()
 

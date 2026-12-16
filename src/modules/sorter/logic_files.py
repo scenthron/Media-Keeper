@@ -980,6 +980,19 @@ class FileOpsMixin(SorterMoverMixin):
         src_norm_set = {os.path.normcase(os.path.normpath(op)) for op, _ in pairs_to_move}
         temp_moves = []
         rename_pairs = []
+        def _rename_with_retry(src_p: str, dst_p: str) -> None:
+            l_src = ensure_long_path(src_p)
+            l_dst = ensure_long_path(dst_p)
+            for attempt in range(8):
+                try:
+                    os.rename(l_src, l_dst)
+                    return
+                except PermissionError as pe:
+                    if getattr(pe, "winerror", None) != 32 or attempt == 7:
+                        raise
+                    QApplication.processEvents()
+                    time.sleep(0.08)
+
         try:
             # Фаза 1: если целевой путь совпадает с одним из исходников в пакете — уводим в temp
             staged_pairs = []
@@ -987,7 +1000,7 @@ class FileOpsMixin(SorterMoverMixin):
                 np_norm = os.path.normcase(os.path.normpath(np))
                 if np_norm in src_norm_set:
                     tmp_path = os.path.join(os.path.dirname(op), f".mk_tmp_{uuid.uuid4().hex[:8]}_{os.path.basename(op)}")
-                    os.rename(ensure_long_path(op), ensure_long_path(tmp_path))
+                    _rename_with_retry(op, tmp_path)
                     temp_moves.append((tmp_path, op))
                     staged_pairs.append((tmp_path, op, np))
                 else:
@@ -995,7 +1008,7 @@ class FileOpsMixin(SorterMoverMixin):
 
             # Фаза 2: финальное переименование
             for cur_src, orig_old, final_new in staged_pairs:
-                os.rename(ensure_long_path(cur_src), ensure_long_path(final_new))
+                _rename_with_retry(cur_src, final_new)
                 rename_pairs.append((final_new, orig_old))
 
             self.history.append(rename_pairs)

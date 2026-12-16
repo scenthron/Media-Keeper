@@ -126,6 +126,8 @@ class SorterMoverMixin:
                         # И для TableModeContainer (режим таблицы)
                         if hasattr(view, 'preview_widget') and view.preview_widget:
                             try:
+                                if hasattr(view.preview_widget, 'stop_playback'):
+                                    view.preview_widget.stop_playback(True)
                                 t_player = getattr(view.preview_widget, 'player', None)
                                 if t_player:
                                     t_player.stop()

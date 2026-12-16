@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -32,6 +33,7 @@ from PyQt6.QtWidgets import (
 
 from config import AppContext
 from logic_paths import get_app_data_dir
+from modules.cleaner.ui_preview import CleanerPreviewWidget
 from modules.knowledge_base.db_schema import KnowledgeBaseDB, SchemaVersionError
 from modules.knowledge_base.ui_dialogs import (
     ActionLogDialog,
@@ -168,6 +170,7 @@ class KnowledgeBaseModule(QWidget):
         self.sort_dir = "asc"
         self.sort_by = "name"
         self.view_mode = "grid"  # grid | table
+        self.preview_height = 180
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
         self.quick_preview_on = True
@@ -238,6 +241,12 @@ class KnowledgeBaseModule(QWidget):
         self.intake_items = None
         self._reload_from_db()
         self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
+        meta = self.db.get_meta()
+        try:
+            ph = int(meta.get("preview_height", 180))
+        except (TypeError, ValueError):
+            ph = 180
+        self._apply_preview_height(max(120, min(380, ph)), save_to_db=False)
         self._refresh_grid()
 
     def _remove_active_db_from_list(self) -> None:
@@ -697,10 +706,39 @@ class KnowledgeBaseModule(QWidget):
         il.setSpacing(6)
 
         self.lbl_prev_img = QLabel()
-        self.lbl_prev_img.setFixedHeight(130)
+        self.media_preview = CleanerPreviewWidget(self)
+        self.media_preview.setFixedHeight(self.preview_height)
+        self.media_preview.hide()
+        il.addWidget(self.media_preview)
+
+        self.lbl_prev_img = QLabel()
+        self.lbl_prev_img.setFixedHeight(self.preview_height)
         self.lbl_prev_img.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_prev_img.setStyleSheet("background: #111; border-radius: 5px; border: none;")
         il.addWidget(self.lbl_prev_img)
+
+        self.prev_height_wrap = QWidget()
+        ph_row = QHBoxLayout(self.prev_height_wrap)
+        ph_row.setContentsMargins(0, 0, 0, 0)
+        ph_row.setSpacing(6)
+        lbl_ph = QLabel("Высота:")
+        lbl_ph.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; border: none;")
+        self.sl_prev_height = QSlider(Qt.Orientation.Horizontal)
+        self.sl_prev_height.setRange(120, 380)
+        self.sl_prev_height.setValue(self.preview_height)
+        self.sl_prev_height.setFixedHeight(16)
+        self.sl_prev_height.setStyleSheet(
+            "QSlider::groove:horizontal { height: 4px; background: #2b2b30; border-radius: 2px; } "
+            "QSlider::handle:horizontal { background: #3b82f6; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px; }"
+        )
+        self.lbl_prev_height_val = QLabel(f"{self.preview_height}px")
+        self.lbl_prev_height_val.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; border: none; min-width: 34px;")
+        self.sl_prev_height.valueChanged.connect(lambda v: self._apply_preview_height(v, save_to_db=False))
+        self.sl_prev_height.sliderReleased.connect(lambda: self._apply_preview_height(self.sl_prev_height.value(), save_to_db=True))
+        ph_row.addWidget(lbl_ph)
+        ph_row.addWidget(self.sl_prev_height, 1)
+        ph_row.addWidget(self.lbl_prev_height_val)
+        il.addWidget(self.prev_height_wrap)
 
         self.lbl_insp_name = QLabel("Выберите файл")
         self.lbl_insp_name.setWordWrap(True)
@@ -1403,25 +1441,38 @@ class KnowledgeBaseModule(QWidget):
         is_multi = len(targets) >= 2
         active = targets[0] if targets else None
 
-        self.lbl_prev_img.setVisible(not is_multi and active is not None)
-        self.desc_edit.setVisible(not is_multi and active is not None)
-        self.btn_copy_file.setVisible(not is_multi and active is not None)
-        self.btn_reveal_file.setVisible(not is_multi and active is not None)
-        self.btn_skip_file.setVisible(not is_multi and active is not None)
-        self.btn_del_from_db.setVisible(not is_multi and active is not None and bool(active.get("uuid")))
+        show_single = not is_multi and active is not None
+        self.prev_height_wrap.setVisible(show_single)
+        self.desc_edit.setVisible(show_single)
+        self.btn_copy_file.setVisible(show_single)
+        self.btn_reveal_file.setVisible(show_single)
+        self.btn_skip_file.setVisible(show_single)
+        self.btn_del_from_db.setVisible(show_single and bool(active.get("uuid")))
 
         if is_multi:
+            self.media_preview.stop_playback(True)
+            self.media_preview.hide()
+            self.lbl_prev_img.hide()
             self.lbl_insp_name.setText(f"Выбрано файлов: {len(targets)}")
             self.lbl_insp_meta.setText("Оценка, дата и теги ниже применяются ко всей группе")
             self.insp_stars.set_rating(0)
         elif active:
-            if active.get("thumbnail_blob"):
-                pm = QPixmap()
-                pm.loadFromData(active["thumbnail_blob"])
-                self.lbl_prev_img.setPixmap(pm.scaled(340, 126, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            fp = active.get("full_path", "")
+            if fp and safe_path_exists(fp):
+                self.lbl_prev_img.hide()
+                self.media_preview.show()
+                self.media_preview.load_file(fp)
             else:
-                self.lbl_prev_img.clear()
-                self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
+                self.media_preview.stop_playback(True)
+                self.media_preview.hide()
+                self.lbl_prev_img.show()
+                if active.get("thumbnail_blob"):
+                    pm = QPixmap()
+                    pm.loadFromData(active["thumbnail_blob"])
+                    self.lbl_prev_img.setPixmap(pm.scaled(340, max(80, self.preview_height - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                else:
+                    self.lbl_prev_img.clear()
+                    self.lbl_prev_img.setText(active.get("ext", "").upper().lstrip(".") or "FILE")
             self.lbl_insp_name.setText(active.get("file_name", ""))
             res = f"{active['width']}×{active['height']}" if active.get("width") else "—"
             self.lbl_insp_meta.setText(f"{format_size_short(int(active.get('size', 0)))}  •  {res}  •  ПК: {active.get('last_seen_pc', '')}")
@@ -1432,6 +1483,9 @@ class KnowledgeBaseModule(QWidget):
                 self.desc_edit.setPlainText(active.get("description", ""))
                 self.desc_edit.blockSignals(False)
         else:
+            self.media_preview.stop_playback(True)
+            self.media_preview.hide()
+            self.lbl_prev_img.hide()
             self.lbl_insp_name.setText("Выберите файл")
             self.lbl_insp_meta.setText("")
 
@@ -2520,6 +2574,19 @@ class KnowledgeBaseModule(QWidget):
                 self.intake_items = [f for f in self.intake_items if f.get("uuid") != rec["uuid"]]
             self._reload_from_db()
 
+    def _apply_preview_height(self, height: int, save_to_db: bool = True) -> None:
+        h = max(120, min(380, int(height)))
+        self.preview_height = h
+        self.media_preview.setFixedHeight(h)
+        self.lbl_prev_img.setFixedHeight(h)
+        self.lbl_prev_height_val.setText(f"{h}px")
+        if self.sl_prev_height.value() != h:
+            self.sl_prev_height.blockSignals(True)
+            self.sl_prev_height.setValue(h)
+            self.sl_prev_height.blockSignals(False)
+        if save_to_db and self.db:
+            self.db.set_meta_value("preview_height", str(h))
+
     def update_ui_text(self) -> None:
         self.lbl_title.setText(AppContext.tr("tab_knowledge_base"))
 
@@ -2527,6 +2594,7 @@ class KnowledgeBaseModule(QWidget):
         self._hover_open_timer.stop()
         self._hover_close_timer.stop()
         self._close_all_hover_popups()
+        self.media_preview.stop_playback(True)
         for w in list(self._workers):
             try:
                 w.requestInterruption()

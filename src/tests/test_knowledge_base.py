@@ -302,6 +302,22 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.cb_ev_month.currentData() == "09"
     assert widget.cb_ev_day.currentData() == "15"
 
+    # Проверка регулировки высоты превью и сохранения в .mkdb + реальный файл в media_preview
+    widget._apply_preview_height(260, save_to_db=True)
+    assert widget.media_preview.height() == 260
+    assert widget.db.get_meta()["preview_height"] == "260"
+    real_img = tmp_path / "real.png"
+    from PyQt6.QtGui import QImage
+    QImage(32, 32, QImage.Format.Format_RGB32).save(str(real_img))
+    widget.intake_items[0]["full_path"] = str(real_img)
+    widget._on_card_clicked(str(real_img), Qt.KeyboardModifier.NoModifier)
+    assert widget.media_preview.isVisible() is True
+    assert widget.lbl_prev_img.isVisible() is False
+
+    widget._open_db(str(tmp_path / "tag_stay.mkdb"))
+    assert widget.preview_height == 260
+    assert widget.sl_prev_height.value() == 260
+
     widget.close()
     widget.deleteLater()
 

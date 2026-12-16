@@ -1517,8 +1517,14 @@ class KnowledgeBaseModule(QWidget):
     def _ensure_saved_in_db(self, f: Dict[str, Any]) -> str:
         if f.get("uuid"):
             return f["uuid"]
+        old_id = self._file_id(f)
         fuid = self.db.upsert_file(f)
         f["uuid"] = fuid
+        if self.active_file_uuid == old_id:
+            self.active_file_uuid = fuid
+        if old_id in self.multi_select:
+            self.multi_select.discard(old_id)
+            self.multi_select.add(fuid)
         self.files_cache = self.db.get_all_files()
         return fuid
 
@@ -2127,11 +2133,15 @@ class KnowledgeBaseModule(QWidget):
     def _close_all_hover_popups(self) -> None:
         self.quick_popup.hide()
         if self._large_popup is not None:
+            popup = self._large_popup
+            self._large_popup = None
             try:
-                self._large_popup.close()
+                if hasattr(popup, "cleanup"):
+                    popup.cleanup()
+                popup.close()
+                popup.deleteLater()
             except Exception:
                 pass
-            self._large_popup = None
 
     def _on_card_hover_left(self) -> None:
         self._hover_open_timer.stop()
@@ -2225,8 +2235,9 @@ class KnowledgeBaseModule(QWidget):
                 popup.show()
                 self._large_popup = popup
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                import logging
+                logging.exception(f"LargePreviewPopup error for {fp}: {exc}")
         self.quick_popup.show_file(rec, global_pos, pw, ph)
 
     def _on_card_clicked(self, fid: str, mods) -> None:
@@ -2354,3 +2365,15 @@ class KnowledgeBaseModule(QWidget):
 
     def update_ui_text(self) -> None:
         self.lbl_title.setText(AppContext.tr("tab_knowledge_base"))
+
+    def closeEvent(self, event) -> None:
+        self._hover_open_timer.stop()
+        self._hover_close_timer.stop()
+        self._close_all_hover_popups()
+        for w in list(self._workers):
+            try:
+                w.requestInterruption()
+                w.wait(1000)
+            except Exception:
+                pass
+        super().closeEvent(event)

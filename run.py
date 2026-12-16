@@ -269,7 +269,8 @@ def main():
     if os.path.exists(main_script_path):
         print(f"\n🚀 Автозапуск: {main_script_path} ...\n")
         try:
-            cmd, env = venv_command([main_script_path])
+            cmd, env = venv_command(['-u', main_script_path])
+            env["PYTHONUNBUFFERED"] = "1"
             subprocess.run(cmd, env=env, cwd=ROOT_DIR)
         except Exception as e:
             print(f"[CRASH] Не удалось запустить приложение: {e}")

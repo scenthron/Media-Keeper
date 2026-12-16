@@ -248,6 +248,20 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.active_file_uuid == "C:/tmp/f2.jpg"
     assert widget.lbl_insp_name.text() == "f2.jpg"
 
+    # Назначение тега 3-му файлу в режиме разбора не должно сбрасывать активный выбор на 1-й файл
+    widget._open_db(str(tmp_path / "tag_stay.mkdb"))
+    widget.intake_items = [
+        {"uuid": "", "full_path": f"C:/tmp/m{i}.jpg", "file_name": f"m{i}.jpg", "size": 100, "mime_type": "image", "ext": ".jpg", "tags": []}
+        for i in range(4)
+    ]
+    widget.active_file_uuid = "C:/tmp/m2.jpg"
+    widget._refresh_all_ui()
+    tid = widget.tags_cache[0]["uuid"]
+    widget._add_tag_to_targets(tid)
+    assert widget.intake_items[2]["uuid"]
+    assert widget.active_file_uuid == widget.intake_items[2]["uuid"]
+    assert widget.lbl_insp_name.text() == "m2.jpg"
+
     widget.close()
     widget.deleteLater()
 

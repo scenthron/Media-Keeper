@@ -27,7 +27,13 @@ from PyQt6.QtWidgets import (
 )
 
 from modules.shared.ui_components import StyledComboBox
-from modules.shared.kb_design_system import format_tag_qss, get_contrast_text_color, parse_style_colors
+from modules.shared.kb_design_system import (
+    CHECKBOX_QSS,
+    DesignTagChip,
+    format_tag_qss,
+    get_contrast_text_color,
+    parse_style_colors,
+)
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 
 ICON_GROUPS: Dict[str, List[str]] = {
@@ -171,6 +177,9 @@ class EntityBuilderDialog(QDialog):
         self.setStyleSheet(_DIALOG_QSS)
 
         c1, c2, use_grad, grad_dir = parse_style_colors(style_or_color)
+        if kind == "tag" and icon:
+            name = f"{icon} {name}".strip()
+            icon = ""
         self.selected_icon = icon
         self.color1 = c1
         self.color2 = c2
@@ -182,17 +191,20 @@ class EntityBuilderDialog(QDialog):
 
         prev_row = QHBoxLayout()
         prev_row.addWidget(QLabel("Предпросмотр:"))
-        self.lbl_preview = QLabel()
-        self.lbl_preview.setFixedHeight(26)
-        prev_row.addWidget(self.lbl_preview)
+        self.preview_wrap = QWidget()
+        self.preview_lay = QHBoxLayout(self.preview_wrap)
+        self.preview_lay.setContentsMargins(0, 0, 0, 0)
+        self.preview_lay.setSpacing(0)
+        prev_row.addWidget(self.preview_wrap)
         prev_row.addStretch()
-        btn_no_icon = QPushButton("Убрать иконку")
-        btn_no_icon.clicked.connect(self._clear_icon)
-        prev_row.addWidget(btn_no_icon)
+        if kind != "tag":
+            btn_no_icon = QPushButton("Убрать иконку")
+            btn_no_icon.clicked.connect(self._clear_icon)
+            prev_row.addWidget(btn_no_icon)
         lay.addLayout(prev_row)
 
         self.inp_name = QLineEdit(name)
-        self.inp_name.setPlaceholderText("Введите название...")
+        self.inp_name.setPlaceholderText("Введите название (эмодзи вставляется в позицию курсора)..." if kind == "tag" else "Введите название...")
         self.inp_name.textChanged.connect(self._refresh_preview)
         lay.addWidget(self.inp_name)
 
@@ -220,6 +232,7 @@ class EntityBuilderDialog(QDialog):
 
         if kind == "tag":
             self.chk_grad = QCheckBox("Градиент")
+            self.chk_grad.setStyleSheet(CHECKBOX_QSS)
             self.chk_grad.setChecked(self.use_grad)
             self.chk_grad.stateChanged.connect(self._on_grad_toggle)
             color_row.addWidget(self.chk_grad)
@@ -271,7 +284,11 @@ class EntityBuilderDialog(QDialog):
             self.icon_grid.addWidget(btn, idx // 8, idx % 8)
 
     def _set_icon(self, ch: str) -> None:
-        self.selected_icon = ch
+        if self.kind == "tag":
+            self.inp_name.insert(ch)
+            self.inp_name.setFocus()
+        else:
+            self.selected_icon = ch
         self._refresh_preview()
 
     def _clear_icon(self) -> None:
@@ -310,14 +327,31 @@ class EntityBuilderDialog(QDialog):
         return f"background:{self.color1}"
 
     def _refresh_preview(self) -> None:
+        while self.preview_lay.count():
+            it = self.preview_lay.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+
         txt = self.inp_name.text().strip() or "Название"
-        ic = f"{self.selected_icon}  " if self.selected_icon else ""
-        self.lbl_preview.setText(f"{ic}{txt}")
         if self.kind == "tag":
-            self.lbl_preview.setStyleSheet(format_tag_qss(self.build_style(), radius=13, extra="padding: 2px 10px; font-weight: bold;"))
+            chip = DesignTagChip("prev", txt, self.selected_icon, self.build_style())
+            self.preview_lay.addWidget(chip)
         else:
-            self.lbl_preview.setStyleSheet(
+            ic = f"{self.selected_icon}  " if self.selected_icon else ""
+            lbl = QLabel(f"{ic}{txt}")
+            lbl.setStyleSheet(
                 f"color: {self.color1}; border-left: 4px solid {self.color1}; padding-left: 8px; font-weight: bold; font-size: 13px;"
+            )
+            self.preview_lay.addWidget(lbl)
+
+        fg1 = get_contrast_text_color(self.color1)
+        self.btn_c1.setStyleSheet(
+            f"QPushButton {{ background: {self.color1}; color: {fg1}; border: 1px solid rgba(255,255,255,90); border-radius: 5px; padding: 5px 12px; font-weight: 600; }}"
+        )
+        if self.kind == "tag":
+            fg2 = get_contrast_text_color(self.color2)
+            self.btn_c2.setStyleSheet(
+                f"QPushButton {{ background: {self.color2}; color: {fg2}; border: 1px solid rgba(255,255,255,90); border-radius: 5px; padding: 5px 12px; font-weight: 600; }}"
             )
 
     def _on_save(self) -> None:

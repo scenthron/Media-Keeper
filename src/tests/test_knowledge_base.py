@@ -221,6 +221,18 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.known_dbs == []
     assert os.path.exists(str(db_file))
 
+    # Проверка отсутствия наложения карточек в FlowLayout при добавлении 7 файлов
+    widget.resize(1200, 800)
+    widget.show()
+    widget.intake_items = [
+        {"uuid": f"u{i}", "file_name": f"f{i}.jpg", "size": 100, "mime_type": "image", "ext": ".jpg", "tags": []}
+        for i in range(7)
+    ]
+    widget._refresh_grid()
+    qapp.processEvents()
+    positions = [widget.grid_flow.itemAt(i).widget().pos() for i in range(7)]
+    assert len({(p.x(), p.y()) for p in positions}) == 7
+
     widget.close()
     widget.deleteLater()
 

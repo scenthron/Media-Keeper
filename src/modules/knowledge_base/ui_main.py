@@ -1034,8 +1034,11 @@ class KnowledgeBaseModule(QWidget):
     def _clear_layout(self, lay) -> None:
         while lay.count():
             it = lay.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+            w = it.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
             elif it.layout():
                 self._clear_layout(it.layout())
 
@@ -1275,6 +1278,8 @@ class KnowledgeBaseModule(QWidget):
             card.hover_entered.connect(self._on_card_hover)
             card.hover_left.connect(self.quick_popup.hide)
             self.grid_flow.addWidget(card)
+        self.grid_flow.invalidate()
+        self.grid_flow.activate()
 
     def _get_target_files(self) -> List[Dict[str, Any]]:
         pool = self.intake_items if self.intake_items is not None else self.files_cache

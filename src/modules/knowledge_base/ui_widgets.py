@@ -161,7 +161,7 @@ class FlowLayout(QLayout):
         line_h = 0
         for item in self._items:
             w = item.widget()
-            if w is not None and not w.isVisible():
+            if w is not None and w.isHidden():
                 continue
             sz = item.sizeHint()
             next_x = x + sz.width() + self._spacing

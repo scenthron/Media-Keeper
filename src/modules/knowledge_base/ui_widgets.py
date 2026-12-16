@@ -276,13 +276,8 @@ class KBFileCardWidget(QFrame):
         self.setFixedSize(192, 212)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        is_missing = file_rec.get("status") == "missing"
-        border_col = "#22c55e" if is_checked else ("#3b82f6" if is_active else ("#6b7280" if is_missing else "#3c3c42"))
-        border_style = "dashed" if (is_missing and not is_active and not is_checked) else "solid"
-        self.setStyleSheet(
-            f"QFrame#fileCard {{ background: {'#232327' if is_missing else '#2d2d30'}; "
-            f"border: 2px {border_style} {border_col}; border-radius: 8px; }}"
-        )
+        self._is_missing = file_rec.get("status") == "missing"
+        self.set_active_state(is_active, is_checked)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 6)
@@ -302,6 +297,7 @@ class KBFileCardWidget(QFrame):
             thumb.setStyleSheet("background: #1a1b20; color: #93c5fd; font-weight: bold; font-size: 16px; border-radius: 5px;")
         lay.addWidget(thumb)
 
+        is_missing = self._is_missing
         # Бейджи поверх превью (как в Сортировщике)
         st_color = "#f97316" if is_missing else ("#22c55e" if file_rec.get("tags") else "#eab308")
         dot = QFrame(thumb)
@@ -406,6 +402,14 @@ class KBFileCardWidget(QFrame):
             eff = QGraphicsOpacityEffect(self)
             eff.setOpacity(0.62)
             self.setGraphicsEffect(eff)
+
+    def set_active_state(self, is_active: bool, is_checked: bool) -> None:
+        border_col = "#22c55e" if is_checked else ("#3b82f6" if is_active else ("#6b7280" if self._is_missing else "#3c3c42"))
+        border_style = "dashed" if (self._is_missing and not is_active and not is_checked) else "solid"
+        self.setStyleSheet(
+            f"QFrame#fileCard {{ background: {'#232327' if self._is_missing else '#2d2d30'}; "
+            f"border: 2px {border_style} {border_col}; border-radius: 8px; }}"
+        )
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

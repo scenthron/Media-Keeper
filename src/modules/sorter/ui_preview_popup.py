@@ -966,6 +966,11 @@ class LargePreviewPopup(QDialog):
             
         if viewer and hasattr(viewer, 'popup_size'):
             viewer.popup_size = QSize(new_w, new_h)
+        if self.main_app and hasattr(self.main_app, 'config') and isinstance(self.main_app.config, dict):
+            self.main_app.config["hover_popup_w"] = new_w
+            self.main_app.config["hover_popup_h"] = new_h
+            from modules.sorter.logic_config import ConfigManager
+            ConfigManager.save(self.main_app.config)
             
         geom = self.geometry()
         x = geom.x()
@@ -1004,6 +1009,11 @@ class LargePreviewPopup(QDialog):
         
         if viewer and hasattr(viewer, 'popup_size'):
             viewer.popup_size = QSize(new_w, new_h)
+        if self.main_app and hasattr(self.main_app, 'config') and isinstance(self.main_app.config, dict):
+            self.main_app.config["hover_popup_w"] = new_w
+            self.main_app.config["hover_popup_h"] = new_h
+            from modules.sorter.logic_config import ConfigManager
+            ConfigManager.save(self.main_app.config)
             
         geom = self.geometry()
         x = geom.x()

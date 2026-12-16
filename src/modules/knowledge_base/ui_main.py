@@ -169,9 +169,13 @@ class KnowledgeBaseModule(QWidget):
         self.view_mode = "grid"  # grid | table
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
-        self.quick_preview_on = False
-        self.quick_preview_size = (640, 520)
+        self.quick_preview_on = True
         self._large_popup = None
+        self._pending_hover_fid: Optional[str] = None
+        self._pending_hover_pos: Optional[QPoint] = None
+        self._hover_open_timer = QTimer(self)
+        self._hover_open_timer.setSingleShot(True)
+        self._hover_open_timer.timeout.connect(self._open_pending_hover_popup)
         self._hover_close_timer = QTimer(self)
         self._hover_close_timer.setSingleShot(True)
         self._hover_close_timer.timeout.connect(self._check_close_hover_popup)
@@ -428,11 +432,6 @@ class KnowledgeBaseModule(QWidget):
         gtbl.addStretch()
         self.btn_quick_prev = self._mk_pill("F1", self._toggle_quick_preview)
         gtbl.addWidget(self.btn_quick_prev)
-        btn_qp_set = self._mk_pill("", self._open_qp_settings)
-        btn_qp_set.setIcon(QIcon(self._icon_path("settings.svg")))
-        btn_qp_set.setIconSize(QSize(13, 13))
-        btn_qp_set.setFixedWidth(28)
-        gtbl.addWidget(btn_qp_set)
         self.btn_view_grid = self._mk_pill("Плитка", lambda: self._set_view_mode("grid"))
         self.btn_view_grid.setIcon(QIcon(self._icon_path("view_grid.svg")))
         self.btn_view_grid.setIconSize(QSize(13, 13))
@@ -2121,6 +2120,7 @@ class KnowledgeBaseModule(QWidget):
     def _toggle_quick_preview(self) -> None:
         self.quick_preview_on = not self.quick_preview_on
         if not self.quick_preview_on:
+            self._hover_open_timer.stop()
             self._close_all_hover_popups()
         self.btn_quick_prev.setStyleSheet(self._pill_qss(self.quick_preview_on))
 
@@ -2134,6 +2134,7 @@ class KnowledgeBaseModule(QWidget):
             self._large_popup = None
 
     def _on_card_hover_left(self) -> None:
+        self._hover_open_timer.stop()
         self._hover_close_timer.start(180)
 
     def _check_close_hover_popup(self) -> None:
@@ -2147,27 +2148,70 @@ class KnowledgeBaseModule(QWidget):
                 pass
         self._close_all_hover_popups()
 
-    def _open_qp_settings(self) -> None:
-        dlg = QuickPreviewSettingsDialog(*self.quick_preview_size, parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.quick_preview_size = (dlg.sp_w.value(), dlg.sp_h.value())
+    def _make_preview_host(self):
+        from modules.sorter.logic_config import ConfigManager
+
+        cfg = ConfigManager.load(sync_appcontext=False)
+        w = int(cfg.get("hover_popup_w", 640))
+        h = int(cfg.get("hover_popup_h", 520))
+
+        class _ViewerProxy:
+            def __init__(self):
+                self.popup_size = QSize(w, h)
+
+        class _HostProxy:
+            def __init__(self, parent_widget, config_dict):
+                self._w = parent_widget
+                self.config = config_dict
+                self.viewer = _ViewerProxy()
+
+            def geometry(self):
+                return self._w.window().geometry()
+
+        return _HostProxy(self, cfg)
 
     def _on_card_hover(self, fid: str, global_pos: QPoint) -> None:
+        self._hover_close_timer.stop()
+        self._hover_open_timer.stop()
+
+        # Активируем карточку при наведении (как при клике мышкой в Сортировщике)
+        if self.active_file_uuid != fid:
+            self.active_file_uuid = fid
+            for i in range(self.grid_flow.count()):
+                it = self.grid_flow.itemAt(i)
+                w = it.widget() if it else None
+                if isinstance(w, KBFileCardWidget):
+                    w.set_active_state(w.file_uuid == fid, w.file_uuid in self.multi_select)
+            self._refresh_right_panel()
+
         if not self.quick_preview_on:
             return
-        self._hover_close_timer.stop()
+        self._pending_hover_fid = fid
+        self._pending_hover_pos = global_pos
+        from modules.sorter.logic_config import ConfigManager
+        cfg = ConfigManager.load(sync_appcontext=False)
+        delay_ms = max(0, int(float(cfg.get("hover_delay", 0.4)) * 1000))
+        self._hover_open_timer.start(delay_ms)
+
+    def _open_pending_hover_popup(self) -> None:
+        if not self.quick_preview_on or not self._pending_hover_fid or self._pending_hover_pos is None:
+            return
+        fid = self._pending_hover_fid
+        global_pos = self._pending_hover_pos
         pool = self._get_filtered_files()
         rec = next((f for f in pool if self._file_id(f) == fid), None)
         if not rec:
             return
         fp = rec.get("full_path", "")
-        pw, ph = self.quick_preview_size
+        host = self._make_preview_host()
+        pw = host.viewer.popup_size.width()
+        ph = host.viewer.popup_size.height()
         if fp and safe_path_exists(fp):
             try:
                 from modules.sorter.ui_preview_popup import LargePreviewPopup
 
                 self._close_all_hover_popups()
-                popup = LargePreviewPopup(fp, main_app=None, parent=self.window())
+                popup = LargePreviewPopup(fp, main_app=host, parent=self.window())
                 popup.setFixedSize(pw, ph)
                 x, y = global_pos.x(), global_pos.y()
                 scr = QApplication.screenAt(global_pos) or QApplication.primaryScreen()

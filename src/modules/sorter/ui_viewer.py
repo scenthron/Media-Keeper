@@ -225,7 +225,10 @@ class SorterViewerArea(QWidget):
         self.grid_items_map = {}
         self.list_items_map = {}
         self.file_rotations = {}
-        self.popup_size = QSize(640, 520)
+        parent_cfg = getattr(parent, "config", None) if parent else None
+        cfg_w = int(parent_cfg.get("hover_popup_w", 640)) if isinstance(parent_cfg, dict) else 640
+        cfg_h = int(parent_cfg.get("hover_popup_h", 520)) if isinstance(parent_cfg, dict) else 520
+        self.popup_size = QSize(cfg_w, cfg_h)
 
         # Batch loading setup
         self.loading_timer = QTimer(self)

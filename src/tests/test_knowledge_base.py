@@ -241,6 +241,13 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.active_file_uuid == "C:/tmp/f1.jpg"
     assert widget.lbl_insp_name.text() == "f1.jpg"
 
+    # По умолчанию F1 включён, а наведение сразу делает карточку активной
+    assert widget.quick_preview_on is True
+    widget._on_card_hover("C:/tmp/f2.jpg", second_card.pos())
+    widget._hover_open_timer.stop()
+    assert widget.active_file_uuid == "C:/tmp/f2.jpg"
+    assert widget.lbl_insp_name.text() == "f2.jpg"
+
     widget.close()
     widget.deleteLater()
 

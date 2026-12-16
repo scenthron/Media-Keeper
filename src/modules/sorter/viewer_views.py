@@ -568,11 +568,22 @@ class SorterBaseListView(QListWidget):
                 self.setCurrentItem(self.current_hover_item)
             
         main_app = self.get_main_app()
+        if main_app and hasattr(main_app, "config"):
+            from modules.sorter.logic_config import ConfigManager
+            fresh_cfg = ConfigManager.load(sync_appcontext=False)
+            for k in ("hover_delay", "hover_popup_w", "hover_popup_h"):
+                if k in fresh_cfg:
+                    main_app.config[k] = fresh_cfg[k]
         self.large_preview_popup = LargePreviewPopup(self.current_hover_path, main_app, self.window())
         self.large_preview_popup.destroyed.connect(self._on_popup_destroyed)
         
         # Размеры попапа, установленные пользователем
         viewer_area = self.get_viewer_area()
+        if main_app and hasattr(main_app, "config") and viewer_area and hasattr(viewer_area, "popup_size"):
+            viewer_area.popup_size = QSize(
+                int(main_app.config.get("hover_popup_w", 640)),
+                int(main_app.config.get("hover_popup_h", 520)),
+            )
         popup_size = viewer_area.popup_size if (viewer_area and hasattr(viewer_area, 'popup_size')) else QSize(640, 520)
         popup_w = popup_size.width()
         popup_h = popup_size.height()

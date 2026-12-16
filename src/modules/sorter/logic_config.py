@@ -39,6 +39,9 @@ class ConfigManager:
         "auto_collapse_groups": True,
         "pagination_size": 1000,
         "list_view_delay": 0.0,
+        "hover_delay": 0.4,
+        "hover_popup_w": 640,
+        "hover_popup_h": 520,
         "view_mode": 0,
         "use_directml": False
     }
@@ -68,7 +71,7 @@ class ConfigManager:
                         if k in config:
                             if k == "scan_subfolders":
                                 config[k] = (v.lower() == "true")
-                            elif k == "max_nesting_depth" or k == "pagination_size" or k == "view_mode":
+                            elif k in ("max_nesting_depth", "pagination_size", "view_mode", "hover_popup_w", "hover_popup_h"):
                                 try: 
                                     config[k] = int(v)
                                 except ValueError: 

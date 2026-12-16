@@ -221,6 +221,16 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.db is None
     assert widget.known_dbs == []
     assert os.path.exists(str(db_file))
+    assert widget.btn_add_intake.isEnabled() is False
+    # Защита от дурака: без активной БД добавление файлов на разбор блокируется
+    from modules.knowledge_base.ui_dialogs import DarkConfirmDialog
+    called_warn = []
+    monkeypatch.setattr(DarkConfirmDialog, "exec", lambda self_dlg: called_warn.append(True) or 0)
+    from modules.knowledge_base.worker_scan import KBIntakeWorker
+    widget._start_intake_paths([str(tmp_path / "any.jpg")])
+    assert called_warn == [True]
+    assert not any(isinstance(w, KBIntakeWorker) for w in widget._workers)
+    assert widget.intake_items is None
 
     # По умолчанию сортировка по имени (чтобы при назначении тега карточка не упрыгивала в конец)
     assert widget.sort_by == "name"

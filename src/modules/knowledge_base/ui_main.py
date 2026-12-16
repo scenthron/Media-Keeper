@@ -965,12 +965,27 @@ class KnowledgeBaseModule(QWidget):
             return
         self._start_intake_paths(urls)
 
+    def _require_active_db(self) -> bool:
+        if self.db is not None:
+            return True
+        DarkConfirmDialog(
+            "База знаний не выбрана",
+            "Чтобы добавлять файлы на разбор, сначала откройте существующую базу знаний (.mkdb) или создайте новую в левой панели.",
+            ok_text="Понятно",
+            parent=self,
+        ).exec()
+        return False
+
     def _pick_files_for_intake(self) -> None:
+        if not self._require_active_db():
+            return
         files, _ = QFileDialog.getOpenFileNames(self, "Выберите файлы для разметки", "", "Все файлы (*.*)")
         if files:
             self._start_intake_paths(files)
 
     def _start_intake_paths(self, paths: List[str]) -> None:
+        if not self._require_active_db():
+            return
         w = KBIntakeWorker(paths, self)
         w.finished_items.connect(self._on_intake_finished)
         w.finished.connect(lambda: self._workers.remove(w) if w in self._workers else None)
@@ -1404,10 +1419,15 @@ class KnowledgeBaseModule(QWidget):
     def _refresh_grid(self) -> None:
         in_intake = self.intake_items is not None
         self.btn_add_intake.setVisible(not in_intake)
+        self.btn_add_intake.setEnabled(self.db is not None)
+        self.btn_add_intake.setToolTip("" if self.db is not None else "Сначала выберите или создайте базу знаний (.mkdb)")
         self.btn_exit_intake.setVisible(in_intake)
         if in_intake:
             self.intake_strip.setStyleSheet("QFrame { background: rgba(22,163,74,45); border-bottom: 1px solid #22c55e; }")
             self.lbl_intake.setText(f"📥 Режим разбора: показаны только добавленные файлы ({len(self.intake_items)})")
+        elif self.db is None:
+            self.intake_strip.setStyleSheet("QFrame { background: #261d1d; border-bottom: 1px solid #7f1d1d; }")
+            self.lbl_intake.setText("⚠️ База знаний не выбрана • Откройте или создайте .mkdb, чтобы добавлять файлы на разбор")
         else:
             self.intake_strip.setStyleSheet("QFrame { background: #1c2229; border-bottom: 1px solid #2d3748; }")
             self.lbl_intake.setText("🔍 Режим просмотра и поиска по БД • Перетащите файлы или папку сюда для разметки")

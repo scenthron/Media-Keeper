@@ -10,6 +10,7 @@ from PyQt6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcu
 from PyQt6.QtWidgets import (
     QApplication,
     QDateEdit,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -1811,13 +1812,24 @@ class KnowledgeBaseModule(QWidget):
             self._open_db(p)
 
     def _create_new_db(self) -> None:
-        dlg = DarkPromptDialog("Новая база знаний", "Название новой базы (расширение .mkdb добавится автоматически):", placeholder="Например: Семейный_архив", parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            name = dlg.value_text()
-            if not name.lower().endswith(".mkdb"):
-                name += ".mkdb"
-            new_path = os.path.join(os.path.dirname(self._default_db_path()), name)
-            self._open_db(new_path)
+        start_dir = (
+            os.path.dirname(self.db.db_path)
+            if self.db
+            else os.path.dirname(self._default_db_path())
+        )
+        if not os.path.isdir(start_dir):
+            start_dir = os.path.expanduser("~")
+        new_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Создать новую базу знаний",
+            os.path.join(start_dir, "KnowledgeBase.mkdb"),
+            "Media Keeper DB (*.mkdb)",
+        )
+        if not new_path:
+            return
+        if not new_path.lower().endswith(".mkdb"):
+            new_path += ".mkdb"
+        self._open_db(new_path)
 
     def _open_db_editor(self) -> None:
         if self.db:

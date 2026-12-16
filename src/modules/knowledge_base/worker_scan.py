@@ -44,15 +44,23 @@ def detect_mime_category(ext: str) -> str:
     return "other"
 
 
-def compute_md5(path: str, chunk_size: int = 1024 * 1024) -> str:
+def compute_fast_hash(path: str) -> str:
+    """Быстрый частичный MD5-хэш (как в Клинере: ≤8 КБ целиком, иначе первые 4 КБ + последние 4 КБ)."""
+    clean = ensure_long_path(path)
+    size = os.path.getsize(clean)
     h = hashlib.md5()
-    with open(ensure_long_path(path), "rb") as f:
-        while True:
-            buf = f.read(chunk_size)
-            if not buf:
-                break
-            h.update(buf)
+    with open(clean, "rb") as f:
+        if size <= 8192:
+            h.update(f.read())
+        else:
+            h.update(f.read(4096))
+            f.seek(-4096, os.SEEK_END)
+            h.update(f.read(4096))
     return h.hexdigest()
+
+
+# Алиас для совместимости с существующими вызовами
+compute_md5 = compute_fast_hash
 
 
 def _extract_image_info(path: str) -> Dict[str, Any]:
@@ -179,6 +187,7 @@ def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[
         "height": 0,
         "duration_sec": 0.0,
         "md5": None,
+        "fast_hash": None,
         "thumbnail_blob": None,
         "is_offline": offline,
     }
@@ -186,7 +195,9 @@ def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[
         return rec
 
     try:
-        rec["md5"] = compute_md5(norm)
+        fh = compute_fast_hash(norm)
+        rec["fast_hash"] = fh
+        rec["md5"] = fh
     except Exception:
         pass
 
@@ -290,10 +301,11 @@ class KBRelinkScanWorker(QThread):
                     if is_cloud_offline_file(cand_path):
                         candidates.append({"file": m, "candidate_path": cand_path, "reason": "Размер совпал (облачный)"})
                         break
-                    if m.get("md5"):
+                    if m.get("fast_hash") or m.get("md5"):
+                        target_h = m.get("fast_hash") or m.get("md5")
                         try:
-                            if compute_md5(cand_path) == m["md5"]:
-                                candidates.append({"file": m, "candidate_path": cand_path, "reason": "MD5 совпал"})
+                            if compute_fast_hash(cand_path) == target_h:
+                                candidates.append({"file": m, "candidate_path": cand_path, "reason": "Хэш и размер совпали"})
                                 break
                         except Exception:
                             pass

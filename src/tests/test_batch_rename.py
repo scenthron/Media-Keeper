@@ -12,7 +12,7 @@ def qapp():
 def test_batch_rename_zero_padding_and_conflicts(qapp, tmp_path):
     assert MAX_BATCH_RENAME_FILES == 999
 
-    # 1. < 10 файлов -> 1 цифра (_1, _2, _3)
+    # 1. С включёнными ведущими нулями (по умолчанию) < 100 файлов -> 2 цифры (01, 02, 03), снятие/повторное включение обновляет и пример, и таблицу
     files_3 = [str(tmp_path / f"img_{i}.jpg") for i in range(3)]
     for p in files_3:
         open(p, "wb").close()
@@ -20,8 +20,19 @@ def test_batch_rename_zero_padding_and_conflicts(qapp, tmp_path):
     dlg3 = BatchRenameDialog(files_3)
     dlg3.inp_base.setText("Фото")
     assert dlg3.has_errors is False
+    assert "Фото_01.jpg" in dlg3.lbl_sample.text()
+    assert [os.path.basename(dlg3.target_paths[p]) for p in files_3] == [
+        "Фото_01.jpg", "Фото_02.jpg", "Фото_03.jpg"
+    ]
+    dlg3.chk_zero_pad.setChecked(False)
+    assert "Фото_1.jpg" in dlg3.lbl_sample.text()
     assert [os.path.basename(dlg3.target_paths[p]) for p in files_3] == [
         "Фото_1.jpg", "Фото_2.jpg", "Фото_3.jpg"
+    ]
+    dlg3.chk_zero_pad.setChecked(True)
+    assert "Фото_01.jpg" in dlg3.lbl_sample.text()
+    assert [os.path.basename(dlg3.target_paths[p]) for p in files_3] == [
+        "Фото_01.jpg", "Фото_02.jpg", "Фото_03.jpg"
     ]
     dlg3.close()
 
@@ -42,7 +53,7 @@ def test_batch_rename_zero_padding_and_conflicts(qapp, tmp_path):
     dlg105.close()
 
     # 4. Конфликт с файлом на диске и пропуск занятых номеров
-    busy = tmp_path / "Фото_2.jpg"
+    busy = tmp_path / "Фото_02.jpg"
     open(busy, "wb").close()
     dlg_conf = BatchRenameDialog(files_3)
     dlg_conf.inp_base.setText("Фото")
@@ -53,7 +64,7 @@ def test_batch_rename_zero_padding_and_conflicts(qapp, tmp_path):
     assert dlg_conf.has_errors is False
     assert dlg_conf.btn_ok.isEnabled() is True
     assert [os.path.basename(dlg_conf.target_paths[p]) for p in files_3] == [
-        "Фото_1.jpg", "Фото_3.jpg", "Фото_4.jpg"
+        "Фото_01.jpg", "Фото_03.jpg", "Фото_04.jpg"
     ]
 
     # 5. Запрещённые символы блокируют кнопку

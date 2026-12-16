@@ -253,9 +253,7 @@ class BatchRenameDialog(QDialog):
         max_num = start_num + max(0, count - 1)
         if count >= 100 or max_num >= 100:
             return max(3, len(str(max_num)))
-        if count >= 10 or max_num >= 10:
-            return 2
-        return 1
+        return 2
 
     def _recompute_preview(self) -> None:
         base = self.inp_base.text().strip()

@@ -60,4 +60,16 @@ def test_batch_rename_zero_padding_and_conflicts(qapp, tmp_path):
     dlg_conf.inp_base.setText("Фото:2026")
     assert dlg_conf.has_errors is True
     assert dlg_conf.btn_ok.isEnabled() is False
+
+    # 6. Длинное имя не сжимает поле ввода, а кнопки − / + меняют начальный номер
+    dlg_conf.show()
+    qapp.processEvents()
+    w_before = dlg_conf.inp_base.width()
+    dlg_conf.inp_base.setText("Очень_длинное_название_архива_которое_не_должно_сжимать_поле_ввода_2026")
+    qapp.processEvents()
+    assert dlg_conf.inp_base.width() == w_before
+    dlg_conf.btn_inc_start.click()
+    assert dlg_conf.sp_start.value() == 2
+    dlg_conf.btn_dec_start.click()
+    assert dlg_conf.sp_start.value() == 1
     dlg_conf.close()

@@ -1,11 +1,12 @@
 """Диалог массового переименования группы файлов в Сортировщике."""
 
 import os
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QDialog,
     QFrame,
@@ -14,6 +15,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -21,6 +23,27 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from modules.shared.kb_design_system import (
+    CHECKBOX_QSS,
+    COMBO_COMPACT_QSS,
+    DS_ACCENT_BLUE,
+    DS_ACCENT_GREEN,
+    DS_ACCENT_RED,
+    DS_BG_INPUT,
+    DS_BG_MAIN,
+    DS_BG_PANEL,
+    DS_BG_SIDEBAR,
+    DS_BG_WORKSPACE,
+    DS_BORDER_BASE,
+    DS_BORDER_CARD,
+    DS_BORDER_PILL,
+    DS_TEXT_MUTED,
+    DS_TEXT_PRIMARY,
+    PILL_ACTIVE_QSS,
+    PILL_DEFAULT_QSS,
+    SCROLLBAR_QSS,
+    SEARCH_INPUT_QSS,
+)
 from modules.shared.ui_components import StyledComboBox
 from utils_io import ensure_long_path, safe_path_exists
 
@@ -40,17 +63,12 @@ class BatchRenameDialog(QDialog):
         self.has_errors: bool = False
 
         self.setWindowTitle(f"Массовое переименование ({len(self.file_paths)} шт.)")
-        self.setMinimumSize(640, 480)
-        self.resize(700, 520)
+        self.setMinimumSize(680, 520)
+        self.resize(740, 560)
         self.setStyleSheet(
-            "QDialog { background-color: #18181b; color: #e5e7eb; } "
-            "QLabel { color: #d1d5db; background: transparent; border: none; } "
-            "QLineEdit, QSpinBox { background-color: #1f1f25; color: #f3f4f6; border: 1px solid #383842; "
-            "border-radius: 6px; padding: 6px 10px; font-size: 12.5px; } "
-            "QLineEdit:focus, QSpinBox:focus { border-color: #3b82f6; } "
-            "QCheckBox { color: #d1d5db; spacing: 6px; font-size: 12px; } "
-            "QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4b5563; background: #1f1f25; } "
-            "QCheckBox::indicator:checked { background: #2563eb; border-color: #3b82f6; }"
+            f"QDialog {{ background-color: {DS_BG_WORKSPACE}; color: {DS_TEXT_PRIMARY}; }} "
+            f"QLabel {{ color: {DS_TEXT_PRIMARY}; background: transparent; border: none; }} "
+            f"{SCROLLBAR_QSS} {COMBO_COMPACT_QSS} {CHECKBOX_QSS}"
         )
 
         root = QVBoxLayout(self)
@@ -59,74 +77,120 @@ class BatchRenameDialog(QDialog):
 
         # Шапка
         hdr = QHBoxLayout()
-        lbl_title = QLabel(f"Массовое переименование файлов")
+        lbl_title = QLabel("Массовое переименование файлов")
         lbl_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #ffffff;")
         lbl_cnt = QLabel(f"Выбрано: {len(self.file_paths)} из макс. {MAX_BATCH_RENAME_FILES}")
-        lbl_cnt.setStyleSheet("font-size: 11.5px; color: #9ca3af; background: #25252b; border: 1px solid #35353c; border-radius: 10px; padding: 3px 10px;")
+        lbl_cnt.setStyleSheet(
+            f"font-size: 11.5px; color: {DS_TEXT_MUTED}; background: {DS_BG_PANEL}; "
+            f"border: 1px solid {DS_BORDER_CARD}; border-radius: 10px; padding: 3px 10px;"
+        )
         hdr.addWidget(lbl_title)
         hdr.addStretch()
         hdr.addWidget(lbl_cnt)
         root.addLayout(hdr)
 
-        # Карточка настроек
+        # Карточка настроек (единый стиль kb_design_system)
         card = QFrame()
-        card.setStyleSheet("QFrame { background-color: #202026; border: 1px solid #32323a; border-radius: 8px; }")
+        card.setStyleSheet(f"QFrame {{ background-color: {DS_BG_SIDEBAR}; border: 1px solid {DS_BORDER_CARD}; border-radius: 8px; }}")
         cl = QVBoxLayout(card)
         cl.setContentsMargins(14, 12, 14, 12)
         cl.setSpacing(10)
 
+        # Строка 1: Новое имя на всю ширину (пример вынесен строкой ниже, чтобы не сжимать ввод)
         row_name = QHBoxLayout()
         row_name.setSpacing(10)
         lbl_base = QLabel("Новое имя:")
-        lbl_base.setStyleSheet("font-size: 12px; font-weight: bold; color: #e5e7eb;")
+        lbl_base.setStyleSheet("font-size: 12px; font-weight: bold;")
         self.inp_base = QLineEdit()
+        self.inp_base.setStyleSheet(
+            SEARCH_INPUT_QSS + " QLineEdit { padding: 6px 10px; font-size: 12.5px; min-height: 20px; }"
+        )
         first_stem = os.path.splitext(os.path.basename(self.file_paths[0]))[0] if self.file_paths else ""
         self.inp_base.setText(first_stem)
         self.inp_base.setPlaceholderText("Введите базовое имя, например: Отпуск_Сочи")
         self.inp_base.selectAll()
-        self.lbl_sample = QLabel("")
-        self.lbl_sample.setStyleSheet("font-size: 11.5px; color: #60a5fa; background: rgba(59, 130, 246, 28); border: 1px solid rgba(96, 165, 250, 90); border-radius: 6px; padding: 4px 10px;")
         row_name.addWidget(lbl_base)
         row_name.addWidget(self.inp_base, 1)
-        row_name.addWidget(self.lbl_sample)
         cl.addLayout(row_name)
 
+        # Строка 2: Пример результата (не влияет на ширину поля ввода)
+        self.lbl_sample = QLabel("")
+        self.lbl_sample.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.lbl_sample.setStyleSheet(
+            f"font-size: 11.5px; color: #93c5fd; background: rgba(59, 130, 246, 22); "
+            f"border: 1px solid rgba(96, 165, 250, 70); border-radius: 5px; padding: 4px 10px;"
+        )
+        cl.addWidget(self.lbl_sample)
+
+        # Строка 3: Разделитель + Начать с (степпер − / +)
         row_opts = QHBoxLayout()
-        row_opts.setSpacing(12)
+        row_opts.setSpacing(10)
 
         lbl_sep = QLabel("Разделитель:")
+        lbl_sep.setStyleSheet(f"font-size: 12px; color: {DS_TEXT_MUTED};")
         self.cb_sep = StyledComboBox()
+        self.cb_sep.setSizeAdjustPolicy(StyledComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.cb_sep.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.cb_sep.addItem("_ (подчёркивание)", "_")
         self.cb_sep.addItem("- (дефис)", "-")
         self.cb_sep.addItem("  (пробел)", " ")
         self.cb_sep.addItem("Без разделителя", "")
-        self.cb_sep.setFixedWidth(155)
 
         lbl_start = QLabel("Начать с:")
+        lbl_start.setStyleSheet(f"font-size: 12px; color: {DS_TEXT_MUTED};")
+
+        self.btn_dec_start = QPushButton("−")
+        self.btn_dec_start.setFixedSize(26, 26)
+        self.btn_dec_start.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_dec_start.setStyleSheet(PILL_DEFAULT_QSS + " QPushButton { padding: 0; font-size: 14px; font-weight: bold; }")
+
         self.sp_start = QSpinBox()
         self.sp_start.setRange(1, 999)
         self.sp_start.setValue(1)
-        self.sp_start.setFixedWidth(72)
+        self.sp_start.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.sp_start.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.sp_start.setFixedSize(50, 26)
+        self.sp_start.setStyleSheet(
+            f"QSpinBox {{ background: {DS_BG_INPUT}; color: {DS_TEXT_PRIMARY}; border: 1px solid {DS_BORDER_PILL}; "
+            f"border-radius: 4px; font-size: 12px; font-weight: bold; }} "
+            f"QSpinBox:focus {{ border-color: {DS_ACCENT_BLUE}; }}"
+        )
 
-        self.chk_zero_pad = QCheckBox("Ведущие нули (01 / 001)")
-        self.chk_zero_pad.setChecked(True)
+        self.btn_inc_start = QPushButton("+")
+        self.btn_inc_start.setFixedSize(26, 26)
+        self.btn_inc_start.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_inc_start.setStyleSheet(PILL_DEFAULT_QSS + " QPushButton { padding: 0; font-size: 14px; font-weight: bold; }")
 
-        self.chk_skip_busy = QCheckBox("Пропускать занятые номера")
-        self.chk_skip_busy.setChecked(False)
+        self.btn_dec_start.clicked.connect(lambda: self.sp_start.setValue(self.sp_start.value() - 1))
+        self.btn_inc_start.clicked.connect(lambda: self.sp_start.setValue(self.sp_start.value() + 1))
 
         row_opts.addWidget(lbl_sep)
         row_opts.addWidget(self.cb_sep)
+        row_opts.addSpacing(14)
         row_opts.addWidget(lbl_start)
+        row_opts.addWidget(self.btn_dec_start)
         row_opts.addWidget(self.sp_start)
-        row_opts.addWidget(self.chk_zero_pad)
-        row_opts.addWidget(self.chk_skip_busy)
+        row_opts.addWidget(self.btn_inc_start)
         row_opts.addStretch()
         cl.addLayout(row_opts)
+
+        # Строка 4: Чекбоксы (с полным местом под текст, без обрезания)
+        row_chk = QHBoxLayout()
+        row_chk.setSpacing(20)
+        self.chk_zero_pad = QCheckBox("Ведущие нули (01 / 001)")
+        self.chk_zero_pad.setChecked(True)
+        self.chk_skip_busy = QCheckBox("Пропускать занятые номера")
+        self.chk_skip_busy.setChecked(False)
+        row_chk.addWidget(self.chk_zero_pad)
+        row_chk.addWidget(self.chk_skip_busy)
+        row_chk.addStretch()
+        cl.addLayout(row_chk)
+
         root.addWidget(card)
 
         # Таблица предпросмотра
         lbl_prev = QLabel("Предпросмотр и проверка конфликтов:")
-        lbl_prev.setStyleSheet("font-size: 12px; font-weight: bold; color: #9ca3af;")
+        lbl_prev.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {DS_TEXT_MUTED};")
         root.addWidget(lbl_prev)
 
         self.table = QTableWidget(len(self.file_paths), 3)
@@ -140,15 +204,11 @@ class BatchRenameDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setStyleSheet(
-            "QTableWidget { background-color: #1c1c21; alternate-background-color: #212127; color: #e5e7eb; "
-            "border: 1px solid #32323a; border-radius: 8px; gridline-color: #2b2b33; font-size: 12px; } "
-            "QHeaderView::section { background-color: #25252c; color: #9ca3af; border: none; "
-            "border-bottom: 1px solid #32323a; padding: 6px 8px; font-weight: bold; font-size: 11.5px; } "
-            "QTableWidget::item { padding: 4px 8px; } "
-            "QScrollBar:vertical { width: 7px; background: transparent; } "
-            "QScrollBar::handle:vertical { background: #3f3f46; border-radius: 3px; min-height: 20px; } "
-            "QScrollBar::handle:vertical:hover { background: #3b82f6; } "
-            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+            f"QTableWidget {{ background-color: {DS_BG_MAIN}; alternate-background-color: {DS_BG_PANEL}; color: {DS_TEXT_PRIMARY}; "
+            f"border: 1px solid {DS_BORDER_BASE}; border-radius: 8px; gridline-color: #2b2b33; font-size: 12px; }} "
+            f"QHeaderView::section {{ background-color: {DS_BG_SIDEBAR}; color: {DS_TEXT_MUTED}; border: none; "
+            f"border-bottom: 1px solid {DS_BORDER_BASE}; padding: 6px 8px; font-weight: bold; font-size: 11.5px; }} "
+            "QTableWidget::item { padding: 4px 8px; }"
         )
         root.addWidget(self.table, 1)
 
@@ -161,17 +221,13 @@ class BatchRenameDialog(QDialog):
 
         self.btn_cancel = QPushButton("Отмена")
         self.btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_cancel.setStyleSheet(
-            "QPushButton { background: #2a2a32; color: #d1d5db; border: 1px solid #3f3f46; border-radius: 6px; padding: 7px 18px; font-size: 12.5px; } "
-            "QPushButton:hover { background: #34343e; color: #ffffff; }"
-        )
+        self.btn_cancel.setStyleSheet(PILL_DEFAULT_QSS + " QPushButton { padding: 7px 18px; font-size: 12.5px; }")
         self.btn_cancel.clicked.connect(self.reject)
 
         self.btn_ok = QPushButton("Переименовать")
         self.btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_ok.setStyleSheet(
-            "QPushButton { background: #2563eb; color: #ffffff; border: 1px solid #3b82f6; border-radius: 6px; padding: 7px 20px; font-size: 12.5px; font-weight: bold; } "
-            "QPushButton:hover { background: #3b82f6; } "
+            PILL_ACTIVE_QSS + " QPushButton { padding: 7px 20px; font-size: 12.5px; } "
             "QPushButton:disabled { background: #25252b; color: #6b7280; border-color: #32323a; }"
         )
         self.btn_ok.clicked.connect(self.accept)
@@ -213,7 +269,9 @@ class BatchRenameDialog(QDialog):
         first_ext = os.path.splitext(self.file_paths[0])[1] if self.file_paths else ".jpg"
         idx_sample = str(start_num).zfill(pad_w) if pad_w > 1 else str(start_num)
         sample_stem = base or "Имя"
-        self.lbl_sample.setText(f"Пример: {sample_stem}{sep}{idx_sample}{first_ext}")
+        sample_full = f"Пример: {sample_stem}{sep}{idx_sample}{first_ext}"
+        self.lbl_sample.setToolTip(sample_full)
+        self.lbl_sample.setText(sample_full)
 
         selected_norm: Set[str] = {os.path.normcase(os.path.normpath(p)) for p in self.file_paths}
         used_targets: Set[str] = set()
@@ -273,7 +331,7 @@ class BatchRenameDialog(QDialog):
             it_old = QTableWidgetItem(old_name)
             it_new = QTableWidgetItem(new_name)
             it_st = QTableWidgetItem(status)
-            it_st.setForeground(QColor("#f87171" if is_err else "#4ade80"))
+            it_st.setForeground(QColor(DS_ACCENT_RED if is_err else DS_ACCENT_GREEN))
             if is_err:
                 it_new.setForeground(QColor("#fca5a5"))
 
@@ -287,10 +345,10 @@ class BatchRenameDialog(QDialog):
         if invalid_base:
             msg = "Введите корректное базовое имя без символов \\ / : * ? \" < > |" if bad_chars else "Введите новое базовое имя"
             self.lbl_status.setText(msg)
-            self.lbl_status.setStyleSheet("color: #f87171; font-size: 12px;")
+            self.lbl_status.setStyleSheet(f"color: {DS_ACCENT_RED}; font-size: 12px;")
         elif conflicts_cnt > 0:
             self.lbl_status.setText(f"Обнаружено конфликтов: {conflicts_cnt}. Измените имя или включите пропуск занятых номеров.")
-            self.lbl_status.setStyleSheet("color: #f87171; font-size: 12px;")
+            self.lbl_status.setStyleSheet(f"color: {DS_ACCENT_RED}; font-size: 12px;")
         else:
             self.lbl_status.setText(f"Готово к переименованию: {len(self.file_paths)} файлов")
-            self.lbl_status.setStyleSheet("color: #4ade80; font-size: 12px;")
+            self.lbl_status.setStyleSheet(f"color: {DS_ACCENT_GREEN}; font-size: 12px;")

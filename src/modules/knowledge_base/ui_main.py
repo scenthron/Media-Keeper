@@ -74,13 +74,57 @@ from modules.shared.kb_design_system import (
 from modules.shared.ui_components import StyledComboBox
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
 from utils_common import reveal_in_explorer
-from utils_io import safe_path_exists
+from utils_io import ensure_long_path, safe_path_exists
 
 MONTH_NAMES = {
     "01": "01 Январь", "02": "02 Февраль", "03": "03 Март", "04": "04 Апрель",
     "05": "05 Май", "06": "06 Июнь", "07": "07 Июль", "08": "08 Август",
     "09": "09 Сентябрь", "10": "10 Октябрь", "11": "11 Ноябрь", "12": "12 Декабрь",
 }
+
+
+class _DropCardFrame(QFrame):
+    """Карточка левой панели с собственной drop-зоной (для .mkdb или папок поиска)."""
+
+    _NORMAL_QSS = f"QFrame#dropCard {{ background: {BG_PANEL}; border: 1px solid #35353a; border-radius: 8px; }}"
+    _HOVER_QSS = "QFrame#dropCard { background: rgba(34, 197, 94, 24); border: 2px dashed #22c55e; border-radius: 8px; }"
+
+    def __init__(self, accept_mode: str, on_drop, parent=None):
+        super().__init__(parent)
+        self.setObjectName("dropCard")
+        self.accept_mode = accept_mode
+        self.on_drop = on_drop
+        self.setAcceptDrops(True)
+        self.setStyleSheet(self._NORMAL_QSS)
+
+    def _filter_urls(self, event) -> List[str]:
+        if not event.mimeData().hasUrls():
+            return []
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        if self.accept_mode == "mkdb":
+            return [p for p in paths if p.lower().endswith(".mkdb")]
+        if self.accept_mode == "dirs":
+            return [p for p in paths if os.path.isdir(ensure_long_path(p))]
+        return paths
+
+    def dragEnterEvent(self, event) -> None:
+        if self._filter_urls(event):
+            self.setStyleSheet(self._HOVER_QSS)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:
+        self.setStyleSheet(self._NORMAL_QSS)
+
+    def dropEvent(self, event) -> None:
+        self.setStyleSheet(self._NORMAL_QSS)
+        matched = self._filter_urls(event)
+        if matched:
+            event.acceptProposedAction()
+            self.on_drop(matched)
+        else:
+            event.ignore()
 
 
 class KnowledgeBaseModule(QWidget):
@@ -455,9 +499,14 @@ class KnowledgeBaseModule(QWidget):
         b.clicked.connect(slot)
         return b
 
-    def _mk_left_card(self, title: str, buttons: List[QPushButton]) -> Tuple[QFrame, QVBoxLayout]:
-        card = QFrame()
-        card.setStyleSheet(f"QFrame {{ background: {BG_PANEL}; border: 1px solid #35353a; border-radius: 8px; }}")
+    def _mk_left_card(
+        self, title: str, buttons: List[QPushButton], drop_mode: Optional[str] = None, on_drop=None
+    ) -> Tuple[QFrame, QVBoxLayout]:
+        if drop_mode and on_drop:
+            card = _DropCardFrame(drop_mode, on_drop)
+        else:
+            card = QFrame()
+            card.setStyleSheet(f"QFrame {{ background: {BG_PANEL}; border: 1px solid #35353a; border-radius: 8px; }}")
         lay = QVBoxLayout(card)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
@@ -477,21 +526,35 @@ class KnowledgeBaseModule(QWidget):
         b_open = self._mk_mini_pill("Открыть", self._open_existing_db, "Открыть существующую базу .mkdb")
         b_new = self._mk_mini_pill("+ Новая", self._create_new_db, "Создать новую базу .mkdb")
         b_ed = self._mk_mini_pill("БД", self._open_db_editor, "Редактор базы данных")
-        _, l_db = self._mk_left_card("База (.mkdb)", [b_open, b_new, b_ed])
+        _, l_db = self._mk_left_card(
+            "База (.mkdb)", [b_open, b_new, b_ed],
+            drop_mode="mkdb", on_drop=lambda paths: self._open_db(paths[0]),
+        )
         self.cb_db = StyledComboBox()
         self.cb_db.setMinimumWidth(0)
         self.cb_db.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_db.currentIndexChanged.connect(self._on_db_combo_changed)
         l_db.addWidget(self.cb_db)
+        hint_db = QLabel("⬇ Перетащите файл .mkdb для переключения")
+        hint_db.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint_db.setStyleSheet("color: #7c8591; font-size: 10px; border: 1px dashed #3f3f46; border-radius: 4px; padding: 3px; background: rgba(255,255,255,5);")
+        l_db.addWidget(hint_db)
 
         # 2. Где искать файлы из БД
         b_scan = self._mk_mini_pill("Скан", self._scan_db_locations, "Просканировать папки")
         b_relink = self._mk_mini_pill("Найти", self._scan_and_relink, "Поиск перемещённых файлов")
         b_add_dir = self._mk_mini_pill("+ Папка", self._add_scope_folder, "Добавить папку поиска")
-        _, l_sc = self._mk_left_card("Папки поиска", [b_scan, b_relink, b_add_dir])
+        _, l_sc = self._mk_left_card(
+            "Папки поиска", [b_scan, b_relink, b_add_dir],
+            drop_mode="dirs", on_drop=self._on_drop_scope_folders,
+        )
         self.roots_lay = QVBoxLayout()
         self.roots_lay.setSpacing(3)
         l_sc.addLayout(self.roots_lay)
+        hint_dir = QLabel("⬇ Перетащите папку поиска сюда")
+        hint_dir.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint_dir.setStyleSheet("color: #7c8591; font-size: 10px; border: 1px dashed #3f3f46; border-radius: 4px; padding: 3px; background: rgba(255,255,255,5);")
+        l_sc.addWidget(hint_dir)
 
         # 3. Статусы
         self.btn_toggle_statuses = self._mk_mini_pill("Скрыть все", self._toggle_all_statuses)
@@ -728,6 +791,14 @@ class KnowledgeBaseModule(QWidget):
             self._set_target_rating(rating)
 
     # ── Drag & Drop ──────────────────────────────────────────────────────────
+    def _on_drop_scope_folders(self, folders: List[str]) -> None:
+        if not self.db:
+            return
+        for folder in folders:
+            self.db.add_pc_root(folder)
+        self._refresh_left_panel()
+        self._scan_db_locations()
+
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
             event.acceptProposedAction()

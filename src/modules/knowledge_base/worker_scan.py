@@ -81,6 +81,78 @@ def _extract_image_info(path: str) -> Dict[str, Any]:
     return info
 
 
+def _extract_video_info(path: str) -> Dict[str, Any]:
+    """Извлекает разрешение, длительность и JPEG-миниатюру видео (FFmpeg + OpenCV fallback)."""
+    info: Dict[str, Any] = {"width": 0, "height": 0, "duration_sec": 0.0, "thumbnail_blob": None}
+    clean_path = ensure_long_path(path)
+
+    # 1. Быстрая попытка получить кадр через FFmpeg
+    try:
+        import subprocess
+        from logic_paths import get_ffmpeg_exe
+
+        ffmpeg = get_ffmpeg_exe()
+        if ffmpeg and os.path.exists(ffmpeg):
+            startupinfo = None
+            if os.name == "nt":
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            for seek in ("00:00:00.500", "00:00:00"):
+                cmd = [
+                    ffmpeg, "-y", "-ss", seek, "-i", clean_path,
+                    "-frames:v", "1", "-pix_fmt", "yuvj420p",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-",
+                ]
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, startupinfo=startupinfo)
+                try:
+                    stdout, _ = proc.communicate(timeout=4)
+                    if proc.returncode == 0 and stdout:
+                        with Image.open(io.BytesIO(stdout)) as img:
+                            info["width"], info["height"] = img.size
+                            thumb = img.copy()
+                            thumb.thumbnail((240, 160), Image.Resampling.LANCZOS)
+                            if thumb.mode != "RGB":
+                                thumb = thumb.convert("RGB")
+                            buf = io.BytesIO()
+                            thumb.save(buf, format="JPEG", quality=80)
+                            info["thumbnail_blob"] = buf.getvalue()
+                        break
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+    except Exception:
+        pass
+
+    # 2. Метаданные (длительность/размер) и резервный кадр через OpenCV
+    try:
+        import cv2
+
+        cap = cv2.VideoCapture(clean_path)
+        if cap.isOpened():
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            frames = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
+            if w > 0 and h > 0:
+                info["width"], info["height"] = w, h
+            if fps > 0 and frames > 0:
+                info["duration_sec"] = round(frames / fps, 2)
+            if info["thumbnail_blob"] is None:
+                ret, frame = cap.read()
+                if ret and frame is not None:
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    img = Image.fromarray(rgb)
+                    img.thumbnail((240, 160), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=80)
+                    info["thumbnail_blob"] = buf.getvalue()
+            cap.release()
+    except Exception:
+        pass
+
+    return info
+
+
 def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[str, Any]:
     """Снимает метаданные локального файла (не скачивая OFFLINE-заглушки)."""
     norm = os.path.abspath(path)
@@ -120,6 +192,8 @@ def extract_file_metadata(path: str, skip_hash_if_offline: bool = True) -> Dict[
 
     if mime == "image":
         rec.update(_extract_image_info(norm))
+    elif mime == "video":
+        rec.update(_extract_video_info(norm))
     return rec
 
 

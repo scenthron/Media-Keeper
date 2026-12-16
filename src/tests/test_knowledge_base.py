@@ -191,5 +191,34 @@ def test_kb_widget_smoke(qapp, tmp_path):
     widget._open_db(str(db_file))
     assert widget.db is not None
     widget.update_ui_text()
+
+    # Проверка drop-зоны папок поиска
+    folder = tmp_path / "photos_root"
+    folder.mkdir()
+    widget._on_drop_scope_folders([str(folder)])
+    roots = widget.db.get_pc_info()["roots"]
+    assert os.path.normpath(str(folder)) in roots
+
     widget.close()
     widget.deleteLater()
+
+
+def test_video_thumbnail_extraction(tmp_path):
+    import cv2
+    import numpy as np
+    from modules.knowledge_base.worker_scan import extract_file_metadata
+
+    vid_path = tmp_path / "sample.avi"
+    writer = cv2.VideoWriter(str(vid_path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (160, 120))
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    frame[:, :] = (40, 180, 90)
+    for _ in range(5):
+        writer.write(frame)
+    writer.release()
+
+    meta = extract_file_metadata(str(vid_path), skip_hash_if_offline=False)
+    assert meta["mime_type"] == "video"
+    assert meta["width"] == 160
+    assert meta["height"] == 120
+    assert meta["thumbnail_blob"] is not None
+    assert len(meta["thumbnail_blob"]) > 100

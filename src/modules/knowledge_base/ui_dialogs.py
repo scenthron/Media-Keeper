@@ -44,11 +44,15 @@ ICON_GROUPS: Dict[str, List[str]] = {
 _DIALOG_QSS = f"""
 QDialog {{ background-color: {BG_PANEL}; color: {TEXT_PRIMARY}; }}
 QLabel {{ color: {TEXT_PRIMARY}; background: transparent; border: none; }}
-QLineEdit, QTextEdit {{
+QLineEdit, QTextEdit, QSpinBox {{
     background-color: {BG_MAIN}; color: {TEXT_PRIMARY};
-    border: 1px solid {BORDER_DEFAULT}; border-radius: 5px; padding: 6px 8px;
+    border: 1px solid {BORDER_DEFAULT}; border-radius: 5px; padding: 5px 8px;
 }}
-QLineEdit:focus, QTextEdit:focus {{ border-color: #3b82f6; }}
+QLineEdit:focus, QTextEdit:focus, QSpinBox:focus {{ border-color: #3b82f6; }}
+QSpinBox::up-button, QSpinBox::down-button {{
+    background: #2f2f35; border: none; width: 16px;
+}}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: #3b82f6; }}
 QPushButton {{
     background-color: #333338; color: {TEXT_PRIMARY};
     border: 1px solid #4b4b52; border-radius: 5px; padding: 5px 12px;
@@ -445,25 +449,63 @@ class RelinkMissingDialog(QDialog):
 
 
 class QuickPreviewSettingsDialog(QDialog):
-    """Настройка размера окна быстрого просмотра (F1)."""
+    """Настройка размера окна быстрого просмотра (F1) в стиле Media Keeper."""
 
     def __init__(self, width: int, height: int, parent=None):
         super().__init__(parent)
+        from PyQt6.QtWidgets import QSlider
+
         self.setWindowTitle("Настройка быстрого просмотра (F1)")
-        self.setMinimumWidth(340)
+        self.setMinimumWidth(380)
         self.setStyleSheet(_DIALOG_QSS)
         lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        sl_qss = (
+            "QSlider::groove:horizontal { height: 4px; background: #35353a; border-radius: 2px; }"
+            "QSlider::sub-page:horizontal { background: #3b82f6; border-radius: 2px; }"
+            "QSlider::handle:horizontal { background: #fff; border: 2px solid #3b82f6; width: 10px; height: 10px; margin: -5px 0; border-radius: 7px; }"
+        )
+
         self.sp_w = QSpinBox()
-        self.sp_w.setRange(260, 900)
+        self.sp_w.setRange(260, 1200)
+        self.sp_w.setSuffix(" px")
         self.sp_w.setValue(width)
+        self.sl_w = QSlider(Qt.Orientation.Horizontal)
+        self.sl_w.setRange(260, 1200)
+        self.sl_w.setValue(width)
+        self.sl_w.setStyleSheet(sl_qss)
+        self.sl_w.valueChanged.connect(self.sp_w.setValue)
+        self.sp_w.valueChanged.connect(self.sl_w.setValue)
+
         self.sp_h = QSpinBox()
-        self.sp_h.setRange(200, 750)
+        self.sp_h.setRange(200, 900)
+        self.sp_h.setSuffix(" px")
         self.sp_h.setValue(height)
-        lay.addWidget(QLabel("Ширина окна (px):"))
-        lay.addWidget(self.sp_w)
-        lay.addWidget(QLabel("Высота окна (px):"))
-        lay.addWidget(self.sp_h)
+        self.sl_h = QSlider(Qt.Orientation.Horizontal)
+        self.sl_h.setRange(200, 900)
+        self.sl_h.setValue(height)
+        self.sl_h.setStyleSheet(sl_qss)
+        self.sl_h.valueChanged.connect(self.sp_h.setValue)
+        self.sp_h.valueChanged.connect(self.sl_h.setValue)
+
+        rw = QHBoxLayout()
+        rw.addWidget(QLabel("Ширина окна:"))
+        rw.addStretch()
+        rw.addWidget(self.sp_w)
+        lay.addLayout(rw)
+        lay.addWidget(self.sl_w)
+
+        rh = QHBoxLayout()
+        rh.addWidget(QLabel("Высота окна:"))
+        rh.addStretch()
+        rh.addWidget(self.sp_h)
+        lay.addLayout(rh)
+
         btns = QHBoxLayout()
+        b_def = QPushButton("Сброс (640×520)")
+        b_def.clicked.connect(lambda: (self.sp_w.setValue(640), self.sp_h.setValue(520)))
+        btns.addWidget(b_def)
         btns.addStretch()
         b_ok = QPushButton("Сохранить")
         b_ok.setObjectName("btnPrimary")

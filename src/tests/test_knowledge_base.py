@@ -246,12 +246,15 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.active_file_uuid == "C:/tmp/f1.jpg"
     assert widget.lbl_insp_name.text() == "f1.jpg"
 
-    # По умолчанию F1 включён, а наведение сразу делает карточку активной
+    # По умолчанию F1 включён; наведение не переключает файл мгновенно (ждёт hover_delay), а после таймера активирует
     assert widget.quick_preview_on is True
     widget._on_card_hover("C:/tmp/f2.jpg", second_card.pos())
+    assert widget.active_file_uuid == "C:/tmp/f1.jpg"
     widget._hover_open_timer.stop()
+    widget._open_pending_hover_popup()
     assert widget.active_file_uuid == "C:/tmp/f2.jpg"
     assert widget.lbl_insp_name.text() == "f2.jpg"
+    assert widget.cb_ev_year.findData("1850") >= 0
 
     # Назначение тега 3-му файлу в режиме разбора не должно сбрасывать активный выбор на 1-й файл
     widget._open_db(str(tmp_path / "tag_stay.mkdb"))

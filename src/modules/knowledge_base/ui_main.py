@@ -545,6 +545,8 @@ class KnowledgeBaseModule(QWidget):
         b_open = self._mk_mini_pill("Открыть", self._open_existing_db, "Открыть существующую базу .mkdb")
         b_new = self._mk_mini_pill("+ Новая", self._create_new_db, "Создать новую базу .mkdb")
         b_ed = self._mk_mini_pill("БД", self._open_db_editor, "Редактор базы данных")
+        b_ed.setIcon(AppContext.get_cached_icon("pencil-color.svg"))
+        b_ed.setIconSize(QSize(12, 12))
         _, l_db = self._mk_left_card(
             "База (.mkdb)", [b_open, b_new, b_ed],
             drop_mode="mkdb", on_drop=lambda paths: self._open_db(paths[0]),
@@ -560,6 +562,13 @@ class KnowledgeBaseModule(QWidget):
         db_row.addWidget(self.cb_db, 1)
         db_row.addWidget(self.btn_remove_db)
         l_db.addLayout(db_row)
+
+        self.lbl_db_note = QLabel("")
+        self.lbl_db_note.setWordWrap(True)
+        self.lbl_db_note.setStyleSheet(
+            "color: #9ca3af; font-size: 11px; background: #1e1e21; border: 1px solid #323238; border-radius: 5px; padding: 5px 7px;"
+        )
+        l_db.addWidget(self.lbl_db_note)
         hint_db = QLabel("⬇ Перетащите файл .mkdb для переключения")
         hint_db.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint_db.setStyleSheet("color: #7c8591; font-size: 10px; border: 1px dashed #3f3f46; border-radius: 4px; padding: 3px; background: rgba(255,255,255,5);")
@@ -691,7 +700,9 @@ class KnowledgeBaseModule(QWidget):
         btn_clr_r.setFixedSize(22, 22)
         act_row.addWidget(btn_clr_r)
         act_row.addStretch()
-        self.btn_copy_file = self._mk_mini_pill("Копия", self._copy_active_file, "Копировать файл в буфер")
+        self.btn_copy_file = self._mk_mini_pill("В буфер", self._copy_active_file, "Копировать файл в буфер обмена")
+        self.btn_copy_file.setIcon(AppContext.get_cached_icon("file.svg"))
+        self.btn_copy_file.setIconSize(QSize(12, 12))
         self.btn_reveal_file = self._mk_mini_pill("", self._reveal_active_file, "Показать в папке")
         self.btn_reveal_file.setIcon(QIcon(self._icon_path("folder-color.svg")))
         self.btn_reveal_file.setIconSize(QSize(13, 13))
@@ -1115,6 +1126,10 @@ class KnowledgeBaseModule(QWidget):
         self.cb_db.blockSignals(False)
 
         if not self.db:
+            self.lbl_db_note.setText("База не выбрана")
+            self.lbl_db_note.setStyleSheet(
+                "color: #6b7280; font-size: 11px; background: #1e1e21; border: 1px solid #323238; border-radius: 5px; padding: 5px 7px;"
+            )
             self._clear_layout(self.roots_lay)
             lbl_e = QLabel("Сначала откройте или создайте базу")
             lbl_e.setStyleSheet("color: #666; font-size: 11px; border: none;")
@@ -1122,6 +1137,18 @@ class KnowledgeBaseModule(QWidget):
             self._clear_layout(self.statuses_lay)
             self._clear_layout(self.saved_filters_flow)
             return
+
+        db_desc = (self.db.get_meta().get("description") or "").strip()
+        if db_desc:
+            self.lbl_db_note.setText(db_desc)
+            self.lbl_db_note.setStyleSheet(
+                "color: #d1d5db; font-size: 11px; background: #1e1e21; border: 1px solid #323238; border-radius: 5px; padding: 5px 7px;"
+            )
+        else:
+            self.lbl_db_note.setText("Вы можете оставить заметку для данной базы знаний в режиме редактирования (БД)")
+            self.lbl_db_note.setStyleSheet(
+                "color: #6b7280; font-style: italic; font-size: 11px; background: #1e1e21; border: 1px solid #323238; border-radius: 5px; padding: 5px 7px;"
+            )
 
         # Папки поиска
         self._clear_layout(self.roots_lay)
@@ -1497,7 +1524,7 @@ class KnowledgeBaseModule(QWidget):
         self.cb_ev_year.blockSignals(True)
         self.cb_ev_year.clear()
         self.cb_ev_year.addItem("Год", "")
-        years_list = [str(yr) for yr in range(datetime.now().year, 1989, -1)]
+        years_list = [str(yr) for yr in range(datetime.now().year, 1849, -1)]
         if ey and ey not in years_list:
             years_list.insert(0, ey)
         for y in years_list:
@@ -2225,7 +2252,20 @@ class KnowledgeBaseModule(QWidget):
         self._hover_close_timer.stop()
         self._hover_open_timer.stop()
 
-        # Активируем карточку при наведении (как при клике мышкой в Сортировщике)
+        self._pending_hover_fid = fid
+        self._pending_hover_pos = global_pos
+        from modules.sorter.logic_config import ConfigManager
+        cfg = ConfigManager.load(sync_appcontext=False)
+        delay_ms = max(0, int(float(cfg.get("hover_delay", 0.4)) * 1000))
+        self._hover_open_timer.start(delay_ms)
+
+    def _open_pending_hover_popup(self) -> None:
+        if not self._pending_hover_fid or self._pending_hover_pos is None:
+            return
+        fid = self._pending_hover_fid
+        global_pos = self._pending_hover_pos
+
+        # Выделяем карточку после задержки hover_delay (как в Сортировщике)
         if self.active_file_uuid != fid:
             self.active_file_uuid = fid
             for i in range(self.grid_flow.count()):
@@ -2237,18 +2277,6 @@ class KnowledgeBaseModule(QWidget):
 
         if not self.quick_preview_on:
             return
-        self._pending_hover_fid = fid
-        self._pending_hover_pos = global_pos
-        from modules.sorter.logic_config import ConfigManager
-        cfg = ConfigManager.load(sync_appcontext=False)
-        delay_ms = max(0, int(float(cfg.get("hover_delay", 0.4)) * 1000))
-        self._hover_open_timer.start(delay_ms)
-
-    def _open_pending_hover_popup(self) -> None:
-        if not self.quick_preview_on or not self._pending_hover_fid or self._pending_hover_pos is None:
-            return
-        fid = self._pending_hover_fid
-        global_pos = self._pending_hover_pos
         pool = self._get_filtered_files()
         rec = next((f for f in pool if self._file_id(f) == fid), None)
         if not rec:

@@ -35,6 +35,8 @@ from modules.shared.kb_design_system import (
     parse_style_colors,
 )
 from modules.shared.ui_theme import BG_MAIN, BG_PANEL, BORDER_DEFAULT, TEXT_MUTED, TEXT_PRIMARY
+from utils_common import reveal_in_explorer
+from utils_io import safe_path_exists
 
 ICON_GROUPS: Dict[str, List[str]] = {
     "Природа и погода": ["🌞", "🌈", "🌊", "🌋", "🌲", "🌴", "🌸", "🌻", "🍁", "🍀", "🔥", "💧", "🌙", "🌟", "⛄", "🌍"],
@@ -390,10 +392,11 @@ class DatabaseEditorDialog(QDialog):
         lbl_roots.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
         lay.addWidget(lbl_roots)
 
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Превью", "Файл / Статус", "Паспорт", "Размер", "Путь на ПК"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["Превью", "Файл / Статус", "Паспорт", "Вес в БД", "Размер", "Путь на ПК", ""])
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(6, 36)
         self.table.setStyleSheet(
             f"QTableWidget {{ background: {BG_MAIN}; color: {TEXT_PRIMARY}; gridline-color: {BORDER_DEFAULT}; }}"
         )
@@ -432,9 +435,27 @@ class DatabaseEditorDialog(QDialog):
             if f.get("width"):
                 passport.append(f"{f['width']}×{f['height']}")
             self.table.setItem(row, 2, QTableWidgetItem(", ".join(passport) or "Размер"))
+
+            blob_len = len(f.get("thumbnail_blob") or b"")
+            txt_len = sum(
+                len(str(f.get(k) or "").encode("utf-8"))
+                for k in ("uuid", "md5", "fast_hash", "file_name", "ext", "description", "full_path", "last_seen_pc")
+            )
+            db_bytes = blob_len + txt_len + 64
+            db_weight = f"{db_bytes / 1024:.1f} КБ" if db_bytes >= 1024 else f"{db_bytes} Б"
+            self.table.setItem(row, 3, QTableWidgetItem(db_weight))
+
             mb = f"{f['size'] / (1024 * 1024):.1f} МБ" if f["size"] else "0"
-            self.table.setItem(row, 3, QTableWidgetItem(mb))
-            self.table.setItem(row, 4, QTableWidgetItem(f.get("full_path") or "—"))
+            self.table.setItem(row, 4, QTableWidgetItem(mb))
+            fp = f.get("full_path") or ""
+            self.table.setItem(row, 5, QTableWidgetItem(fp or "—"))
+
+            btn_dir = QPushButton("📂")
+            btn_dir.setFixedSize(28, 26)
+            btn_dir.setToolTip("Показать файл в папке")
+            btn_dir.setEnabled(bool(fp and safe_path_exists(fp)))
+            btn_dir.clicked.connect(lambda _=False, path=fp: reveal_in_explorer(path))
+            self.table.setCellWidget(row, 6, btn_dir)
 
     def _save_and_close(self) -> None:
         self.db.set_meta_value("description", self.txt_desc.toPlainText().strip())

@@ -222,6 +222,11 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert widget.known_dbs == []
     assert os.path.exists(str(db_file))
 
+    # По умолчанию сортировка по имени (чтобы при назначении тега карточка не упрыгивала в конец)
+    assert widget.sort_by == "name"
+    host = widget._make_preview_host()
+    assert host.viewer.get_selected_files() == []
+
     # Проверка отсутствия наложения карточек в FlowLayout и переключения активной карточки в режиме разбора
     widget.resize(1200, 800)
     widget.show()

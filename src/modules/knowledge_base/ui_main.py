@@ -165,7 +165,7 @@ class KnowledgeBaseModule(QWidget):
         self.negated_hashtags: Set[str] = set()
 
         self.sort_dir = "asc"
-        self.sort_by = "status"
+        self.sort_by = "name"
         self.view_mode = "grid"  # grid | table
         self.tag_mode = "filter"  # filter | assign
         self.assign_submode = "normal"  # normal | edit | delete
@@ -426,6 +426,9 @@ class KnowledgeBaseModule(QWidget):
         self.cb_sort_by = StyledComboBox()
         for val, lbl in [("status", "Статус"), ("type", "Тип файла"), ("name", "Имя"), ("date", "Дата"), ("rating", "Оценка ★"), ("size", "Размер")]:
             self.cb_sort_by.addItem(lbl, val)
+        idx_name = self.cb_sort_by.findData("name")
+        if idx_name >= 0:
+            self.cb_sort_by.setCurrentIndex(idx_name)
         self.cb_sort_by.currentIndexChanged.connect(self._on_sort_changed)
         gtbl.addWidget(self.cb_sort_by)
 
@@ -2179,16 +2182,30 @@ class KnowledgeBaseModule(QWidget):
         class _ViewerProxy(QObject):
             selection_changed = pyqtSignal()
 
-            def __init__(self, parent=None):
+            def __init__(self, kb_widget, parent=None):
                 super().__init__(parent)
+                self._kb = kb_widget
                 self.popup_size = QSize(w, h)
                 self.file_rotations = {}
 
-            def is_file_selected(self, _path: str) -> bool:
-                return False
+            def get_selected_files(self) -> List[str]:
+                pool = self._kb.intake_items if self._kb.intake_items is not None else self._kb.files_cache
+                return [
+                    f.get("full_path", "")
+                    for f in pool
+                    if self._kb._file_id(f) in self._kb.multi_select and f.get("full_path")
+                ]
 
-            def select_file_from_preview(self, _path: str) -> None:
-                pass
+            def is_file_selected(self, path: str) -> bool:
+                return path in self.get_selected_files()
+
+            def select_file_from_preview(self, path: str) -> None:
+                pool = self._kb.intake_items if self._kb.intake_items is not None else self._kb.files_cache
+                for f in pool:
+                    if f.get("full_path") == path:
+                        self._kb._toggle_card_check(self._kb._file_id(f))
+                        self.selection_changed.emit()
+                        break
 
             def update_item_preview(self, _path: str) -> None:
                 pass
@@ -2197,7 +2214,7 @@ class KnowledgeBaseModule(QWidget):
             def __init__(self, parent_widget, config_dict):
                 self._w = parent_widget
                 self.config = config_dict
-                self.viewer = _ViewerProxy(parent_widget)
+                self.viewer = _ViewerProxy(parent_widget, parent_widget)
 
             def geometry(self):
                 return self._w.window().geometry()

@@ -636,6 +636,8 @@ class TableModeContainer(QWidget):
 
     def _stop_hover_playback(self, force=False):
         try:
+            self._preview_debounce_timer.stop()
+            self._pending_preview_path = None
             self.preview_widget.stop_playback(True)
         except Exception:
             pass
@@ -644,6 +646,8 @@ class TableModeContainer(QWidget):
         self.table.setUpdatesEnabled(enabled)
         
     def clear(self):
+        self._preview_debounce_timer.stop()
+        self._pending_preview_path = None
         self.table.setRowCount(0)
         self.table.all_files = []
         self.preview_widget.stop_playback(True)

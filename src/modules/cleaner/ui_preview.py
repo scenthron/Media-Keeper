@@ -342,6 +342,7 @@ class CleanerPreviewWidget(QWidget):
             self.player.setSource(QUrl())
             self.player.setVideoOutput(None)
             self._video_output_set = False
+        self.current_path = None
         if self.movie:
             self.movie.stop()
             self.movie = None

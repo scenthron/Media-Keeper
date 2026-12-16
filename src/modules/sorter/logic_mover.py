@@ -122,7 +122,10 @@ class SorterMoverMixin:
                                     p_player.setSource(QUrl())
                                     p_player.setVideoOutput(None)
                                     players_to_wait.append(p_player)
+                                if hasattr(view.large_preview_popup, 'cleanup'):
+                                    view.large_preview_popup.cleanup()
                                 view.large_preview_popup.close()
+                                view.large_preview_popup = None
                             except Exception:
                                 pass
                                 
@@ -167,13 +170,15 @@ class SorterMoverMixin:
                 from PyQt6.QtMultimedia import QMediaPlayer
                 from PyQt6.QtCore import QCoreApplication
                 start_t = time.time()
-                while (time.time() - start_t) < 0.5:
+                while (time.time() - start_t) < 1.0:
                     all_no_media = True
                     for p in players_to_wait:
                         try:
                             if p.mediaStatus() != QMediaPlayer.MediaStatus.NoMedia:
                                 all_no_media = False
                                 break
+                        except RuntimeError:
+                            pass
                         except Exception:
                             pass
                     if all_no_media:
@@ -182,8 +187,17 @@ class SorterMoverMixin:
                     time.sleep(0.01)
             except Exception as e:
                 logging.error(f"Error waiting for players NoMedia status: {e}")
-            
-        QApplication.processEvents()
+
+        # Принудительно отрабатываем отложенное удаление QMediaPlayer/попапов и сборку мусора,
+        # чтобы Windows Media Foundation немедленно закрыл файловые дескрипторы
+        try:
+            import gc
+            from PyQt6.QtCore import QCoreApplication, QEvent
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            QApplication.processEvents()
+            gc.collect()
+        except Exception:
+            pass
 
     def move_current_file(self, destination_dir, start_time=None):
         import time
@@ -248,7 +262,7 @@ class SorterMoverMixin:
 
         # Отменяем фоновую генерацию миниатюр, чтобы освободить блокировку файлов ffmpeg
         try:
-            from thumbnail_loader import ThumbnailLoader
+            from modules.sorter.thumbnail_loader import ThumbnailLoader
             loader = ThumbnailLoader.inst()
             for p in selected_paths:
                 loader.cancel_for_file(p)

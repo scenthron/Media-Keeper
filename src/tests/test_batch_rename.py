@@ -191,6 +191,24 @@ def test_batch_rename_videos_active_players_and_cycle(qapp, tmp_path):
     h.close()
 
 
+def test_table_stop_hover_cancels_debounce_timer(qapp, tmp_path):
+    from modules.sorter.ui_table import TableModeContainer
+
+    v1 = tmp_path / "debounce_vid.avi"
+    _make_dummy_video(v1)
+
+    tbl = TableModeContainer()
+    tbl._on_current_item_changed(str(v1))
+    assert tbl._preview_debounce_timer.isActive() is True
+    assert tbl._pending_preview_path == str(v1)
+
+    tbl._stop_hover_playback(force=True)
+    assert tbl._preview_debounce_timer.isActive() is False
+    assert tbl._pending_preview_path is None
+    assert tbl.preview_widget.current_path is None
+    tbl.close()
+
+
 def test_batch_rename_locked_file_and_rollback(qapp, tmp_path, monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
 

@@ -185,11 +185,18 @@ def test_tags_subgroups_and_saved_filters_cascade(tmp_path):
     assert db.get_saved_filters() == []
 
 
-def test_kb_widget_smoke(qapp, tmp_path):
+def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(KnowledgeBaseModule, "_cfg_path", lambda self: str(tmp_path / "kb_settings.ini"))
+
     db_file = tmp_path / "ui_test.mkdb"
     widget = KnowledgeBaseModule()
+    # По договорённости при старте список баз пуст и база не выбрана
+    assert widget.db is None
+    assert widget.known_dbs == []
+
     widget._open_db(str(db_file))
     assert widget.db is not None
+    assert len(widget.known_dbs) == 1
     widget.update_ui_text()
 
     # Проверка drop-зоны папок поиска
@@ -198,6 +205,21 @@ def test_kb_widget_smoke(qapp, tmp_path):
     widget._on_drop_scope_folders([str(folder)])
     roots = widget.db.get_pc_info()["roots"]
     assert os.path.normpath(str(folder)) in roots
+
+    # Проверка отложенного применения приоритета групп на карточки
+    old_first_gid = widget.groups_cache[0]["uuid"]
+    old_second_gid = widget.groups_cache[1]["uuid"]
+    widget._move_group(old_second_gid, -1)
+    assert widget.groups_cache[0]["uuid"] == old_second_gid
+    assert widget.card_tag_priority[old_first_gid] == 0
+    widget._apply_group_priority_to_cards()
+    assert widget.card_tag_priority[old_second_gid] == 0
+
+    # Удаление последней базы из списка: файл на диске остаётся, база становится не выбрана
+    widget._remove_active_db_from_list()
+    assert widget.db is None
+    assert widget.known_dbs == []
+    assert os.path.exists(str(db_file))
 
     widget.close()
     widget.deleteLater()

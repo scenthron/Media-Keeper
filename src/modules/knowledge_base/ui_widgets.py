@@ -267,6 +267,7 @@ class KBFileCardWidget(QFrame):
         is_active: bool,
         is_checked: bool,
         in_intake_mode: bool,
+        tag_priority_map: Optional[Dict[str, int]] = None,
         parent=None,
     ):
         super().__init__(parent)
@@ -356,7 +357,9 @@ class KBFileCardWidget(QFrame):
         tags_row = QHBoxLayout()
         tags_row.setContentsMargins(0, 0, 0, 0)
         tags_row.setSpacing(3)
-        t_ids = file_rec.get("tags", [])
+        t_ids = list(file_rec.get("tags", []))
+        if tag_priority_map:
+            t_ids.sort(key=lambda tid: tag_priority_map.get(tags_map.get(tid, {}).get("group_uuid", ""), 999999))
         htags = extract_hashtags(file_rec.get("description", ""))
         shown = 0
         for tid in t_ids:

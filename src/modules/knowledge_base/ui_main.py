@@ -175,6 +175,7 @@ class KnowledgeBaseModule(QWidget):
         self.multi_select: Set[str] = set()
         self.intake_items: Optional[List[Dict[str, Any]]] = None
         self._workers: List[Any] = []
+        self.card_tag_priority: Dict[str, int] = {}
 
         self.tags_popover = TagsOverflowPopover(self)
         self.tags_popover.tag_clicked.connect(self._on_popover_tag_clicked)
@@ -193,24 +194,10 @@ class KnowledgeBaseModule(QWidget):
         return os.path.join(get_app_data_dir(), "knowledge_bases", "Main_Archive.mkdb")
 
     def _load_known_dbs(self) -> None:
-        cp = configparser.ConfigParser()
-        p = self._cfg_path()
-        active_path = ""
-        if os.path.exists(p):
-            try:
-                cp.read(p, encoding="utf-8")
-                raw = cp.get("KB", "known_dbs", fallback="")
-                self.known_dbs = [x for x in raw.split("|") if x and safe_path_exists(x)]
-                active_path = cp.get("KB", "active_db", fallback="")
-            except Exception:
-                pass
-        if not self.known_dbs:
-            def_p = self._default_db_path()
-            self.known_dbs = [def_p]
-            active_path = def_p
-        if not active_path or active_path not in self.known_dbs:
-            active_path = self.known_dbs[0]
-        self._open_db(active_path)
+        # По договорённости при старте открываем с пустым списком (пользователь выбирает/создаёт базу вручную)
+        self.known_dbs = []
+        self.db = None
+        self._refresh_all_ui()
 
     def _save_known_dbs(self) -> None:
         cp = configparser.ConfigParser()
@@ -240,6 +227,31 @@ class KnowledgeBaseModule(QWidget):
         self.active_file_uuid = None
         self.intake_items = None
         self._reload_from_db()
+        self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
+        self._refresh_grid()
+
+    def _remove_active_db_from_list(self) -> None:
+        if not self.db:
+            return
+        cur = self.db.db_path
+        self.known_dbs = [p for p in self.known_dbs if os.path.abspath(p) != os.path.abspath(cur)]
+        if self.known_dbs:
+            self._open_db(self.known_dbs[0])
+            return
+        self.db = None
+        self._save_known_dbs()
+        self.files_cache = []
+        self.groups_cache = []
+        self.subgroups_cache = []
+        self.tags_cache = []
+        self.tags_map = {}
+        self.card_tag_priority = {}
+        self.selected_tags.clear()
+        self.negated_tags.clear()
+        self.multi_select.clear()
+        self.active_file_uuid = None
+        self.intake_items = None
+        self._refresh_all_ui()
 
     def _reload_from_db(self) -> None:
         if not self.db:
@@ -530,11 +542,17 @@ class KnowledgeBaseModule(QWidget):
             "База (.mkdb)", [b_open, b_new, b_ed],
             drop_mode="mkdb", on_drop=lambda paths: self._open_db(paths[0]),
         )
+        db_row = QHBoxLayout()
+        db_row.setSpacing(4)
         self.cb_db = StyledComboBox()
         self.cb_db.setMinimumWidth(0)
         self.cb_db.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_db.currentIndexChanged.connect(self._on_db_combo_changed)
-        l_db.addWidget(self.cb_db)
+        self.btn_remove_db = self._mk_mini_pill("×", self._remove_active_db_from_list, "Убрать базу из списка (файл на диске сохранится)")
+        self.btn_remove_db.setFixedSize(26, 26)
+        db_row.addWidget(self.cb_db, 1)
+        db_row.addWidget(self.btn_remove_db)
+        l_db.addLayout(db_row)
         hint_db = QLabel("⬇ Перетащите файл .mkdb для переключения")
         hint_db.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint_db.setStyleSheet("color: #7c8591; font-size: 10px; border: 1px dashed #3f3f46; border-radius: 4px; padding: 3px; background: rgba(255,255,255,5);")
@@ -719,7 +737,11 @@ class KnowledgeBaseModule(QWidget):
         lbl_at.setStyleSheet("color: #3b82f6; font-size: 10.5px; font-weight: bold; border: none;")
         hdr_t.addWidget(lbl_at)
         hdr_t.addStretch()
-        self.btn_collapse_all_groups = self._mk_pill("⊟ Свернуть все", self._toggle_all_groups)
+        self.btn_apply_tag_order = self._mk_mini_pill(
+            "↻ Порядок", self._apply_group_priority_to_cards, "Применить порядок групп к тегам на карточках"
+        )
+        hdr_t.addWidget(self.btn_apply_tag_order)
+        self.btn_collapse_all_groups = self._mk_mini_pill("Свернуть все", self._toggle_all_groups)
         hdr_t.addWidget(self.btn_collapse_all_groups)
         tl.addLayout(hdr_t)
 
@@ -1060,17 +1082,29 @@ class KnowledgeBaseModule(QWidget):
             self.chips_flow.addWidget(self._mk_pill(f"{pref} {lbl} ×", self._reset_date_filter))
 
     def _refresh_left_panel(self) -> None:
-        if not self.db:
-            return
+        self.btn_remove_db.setEnabled(self.db is not None)
         self.cb_db.blockSignals(True)
         self.cb_db.clear()
-        for p in self.known_dbs:
-            name = os.path.basename(p)
-            self.cb_db.addItem(f"🗄 {name}", p)
-        idx = self.cb_db.findData(self.db.db_path)
-        if idx >= 0:
-            self.cb_db.setCurrentIndex(idx)
+        if not self.known_dbs:
+            self.cb_db.addItem("— База не выбрана —", "")
+        else:
+            for p in self.known_dbs:
+                name = os.path.basename(p)
+                self.cb_db.addItem(f"🗄 {name}", p)
+            if self.db:
+                idx = self.cb_db.findData(self.db.db_path)
+                if idx >= 0:
+                    self.cb_db.setCurrentIndex(idx)
         self.cb_db.blockSignals(False)
+
+        if not self.db:
+            self._clear_layout(self.roots_lay)
+            lbl_e = QLabel("Сначала откройте или создайте базу")
+            lbl_e.setStyleSheet("color: #666; font-size: 11px; border: none;")
+            self.roots_lay.addWidget(lbl_e)
+            self._clear_layout(self.statuses_lay)
+            self._clear_layout(self.saved_filters_flow)
+            return
 
         # Папки поиска
         self._clear_layout(self.roots_lay)
@@ -1211,7 +1245,13 @@ class KnowledgeBaseModule(QWidget):
 
         self._clear_layout(self.grid_flow)
         if not files:
-            lbl = QLabel("По выбранным фильтрам файлов нет.")
+            msg = (
+                "База знаний не выбрана. Нажмите «Открыть», «+ Новая» или перетащите файл .mkdb в левую панель."
+                if not self.db and not in_intake
+                else "По выбранным фильтрам файлов нет."
+            )
+            lbl = QLabel(msg)
+            lbl.setWordWrap(True)
             lbl.setStyleSheet("color: #888; padding: 20px; border: none;")
             self.grid_flow.addWidget(lbl)
             return
@@ -1223,6 +1263,7 @@ class KnowledgeBaseModule(QWidget):
                 is_active=(fid == self.active_file_uuid),
                 is_checked=(fid in self.multi_select),
                 in_intake_mode=in_intake,
+                tag_priority_map=self.card_tag_priority,
             )
             card.clicked.connect(self._on_card_clicked)
             card.double_clicked.connect(self._open_file_external)
@@ -1339,7 +1380,7 @@ class KnowledgeBaseModule(QWidget):
         pool = self._get_filtered_files(skip_tags=False) if self.tag_mode == "filter" else self.files_cache
         tag_counts = {t["uuid"]: sum(1 for f in pool if t["uuid"] in f.get("tags", [])) for t in self.tags_cache}
 
-        for g in self.groups_cache:
+        for g_idx, g in enumerate(self.groups_cache):
             g_card = QFrame()
             g_card.setObjectName("groupCard")
             g_card.setStyleSheet("QFrame#groupCard { background: #27272b; border: 1px solid #38383d; border-radius: 6px; }")
@@ -1353,6 +1394,10 @@ class KnowledgeBaseModule(QWidget):
                 g_btns.append(self._mk_mini_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)))
                 g_btns.append(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)))
                 if self.assign_submode == "edit":
+                    if g_idx > 0:
+                        g_btns.append(self._mk_mini_pill("↑", lambda _=False, gid=g["uuid"]: self._move_group(gid, -1), "Поднять группу выше"))
+                    if g_idx < len(self.groups_cache) - 1:
+                        g_btns.append(self._mk_mini_pill("↓", lambda _=False, gid=g["uuid"]: self._move_group(gid, 1), "Опустить группу ниже"))
                     g_btns.append(self._mk_mini_pill("✏️", lambda _=False, grp=g: self._open_entity_edit("group", grp)))
                 elif self.assign_submode == "delete":
                     g_btns.append(self._mk_mini_pill("🗑", lambda _=False, grp=g: self._delete_group_confirm(grp)))
@@ -1713,14 +1758,35 @@ class KnowledgeBaseModule(QWidget):
 
     # ── Misc handlers ────────────────────────────────────────────────────────
     def _toggle_group(self, gid: str, collapsed: bool) -> None:
+        if not self.db:
+            return
         self.db.set_group_collapsed(gid, collapsed)
         self._reload_from_db()
+
+    def _move_group(self, gid: str, delta: int) -> None:
+        if not self.db:
+            return
+        ids = [g["uuid"] for g in self.groups_cache]
+        if gid not in ids:
+            return
+        i = ids.index(gid)
+        j = i + delta
+        if 0 <= j < len(ids):
+            ids[i], ids[j] = ids[j], ids[i]
+            self.db.reorder_groups(ids)
+            self._reload_from_db()
+
+    def _apply_group_priority_to_cards(self) -> None:
+        self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
+        self._refresh_grid()
 
     def _toggle_subgroup(self, sgid: str, collapsed: bool) -> None:
         self.db.set_subgroup_collapsed(sgid, collapsed)
         self._reload_from_db()
 
     def _toggle_all_groups(self) -> None:
+        if not self.db:
+            return
         collapse = any(not g.get("collapsed") for g in self.groups_cache)
         for g in self.groups_cache:
             self.db.set_group_collapsed(g["uuid"], collapse)

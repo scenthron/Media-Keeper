@@ -8,6 +8,7 @@ import time
 import ctypes
 import subprocess
 import logging
+import uuid
 from PyQt6.QtWidgets import QMessageBox, QApplication, QLabel, QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QFrame, QScrollArea, QWidget
 from PyQt6.QtCore import QTimer, QUrl, Qt, QFile
 from PyQt6.QtGui import QDesktopServices
@@ -20,6 +21,7 @@ from .workers import ScanThread, MoveThread
 from .logic_journal import MoveJournal
 from .logic_automation import AutomationConfig, TemplateEngine
 from .logic_mover import SorterMoverMixin
+from .ui_dialog_batch_rename import BatchRenameDialog, MAX_BATCH_RENAME_FILES
 from utils_common import format_size, get_unique_filepath
 from logic_cache import DirCache
 from utils_io import smart_move_file, ensure_long_path, strip_long_path_prefix
@@ -765,19 +767,31 @@ class FileOpsMixin(SorterMoverMixin):
         self.update_watcher_paths()
 
     def rename_current_file(self):
+        # Массовое переименование, если в сетке/списке/таблице выбрано 2..999 файлов
+        if self.viewer.stack.currentIndex() != 0:
+            selected = self.viewer.get_selected_files()
+            if len(selected) > MAX_BATCH_RENAME_FILES:
+                silent_warning(
+                    self,
+                    AppContext.tr("err_title"),
+                    f"За один раз можно переименовать не более {MAX_BATCH_RENAME_FILES} файлов (выбрано: {len(selected)}).",
+                )
+                return
+            if len(selected) > 1:
+                dlg = BatchRenameDialog(selected, self)
+                if dlg.exec() and dlg.target_paths:
+                    self._execute_batch_rename(dlg.target_paths, "msg_rename_fail")
+                self.setFocus()
+                return
+
         if not self.current_file_path:
             silent_warning(self, "Info", AppContext.tr("msg_empty"))
             return
-            
+
         long_current = ensure_long_path(self.current_file_path)
         if not os.path.exists(long_current):
             silent_warning(self, "Info", AppContext.tr("msg_empty"))
             return
-            
-        # Защита: переименование доступно только когда выбран строго 1 файл
-        if self.viewer.stack.currentIndex() != 0:
-            if len(self.viewer.get_selected_files()) != 1:
-                return
 
         old_name = os.path.basename(self.current_file_path)
         parent_dir = os.path.dirname(self.current_file_path)
@@ -944,82 +958,100 @@ class FileOpsMixin(SorterMoverMixin):
             dlg.exec()
             return
 
-        any_changes = any(os.path.normpath(op) != os.path.normpath(np) for op, np in target_paths.items())
-        if not any_changes:
+        if not self._execute_batch_rename(target_paths, "msg_rename_affix_err"):
             return
+        self.session_counters = simulated_counters
 
-        # Физическое переименование
-        if self.current_file_path and self.current_file_path in target_paths:
-            self.media_player.stop()
-            self.media_player.setSource(QUrl())
-            self.viewer.clear_scene_content()
-            QApplication.processEvents()
+    def _execute_batch_rename(self, target_paths: dict, err_msg_key: str = "msg_rename_affix_err") -> bool:
+        """Пакетно переименовывает файлы (с поддержкой пересечений имён внутри пакета и откатом)."""
+        pairs_to_move = [
+            (op, np) for op, np in target_paths.items()
+            if os.path.normcase(os.path.normpath(op)) != os.path.normcase(os.path.normpath(np))
+        ]
+        if not pairs_to_move:
+            return False
+
+        self._stop_all_media_players()
+        from PyQt6.QtCore import QThreadPool
+        QThreadPool.globalInstance().waitForDone(1000)
+        QApplication.processEvents()
 
         self._ignore_watcher = True
+        src_norm_set = {os.path.normcase(os.path.normpath(op)) for op, _ in pairs_to_move}
+        temp_moves = []
         rename_pairs = []
         try:
-            for old_path, new_path in target_paths.items():
-                if os.path.normpath(old_path) == os.path.normpath(new_path):
-                    continue
-                os.rename(old_path, new_path)
-                rename_pairs.append((new_path, old_path))
-                
-            # Сохраняем в историю одной операцией
+            # Фаза 1: если целевой путь совпадает с одним из исходников в пакете — уводим в temp
+            staged_pairs = []
+            for op, np in pairs_to_move:
+                np_norm = os.path.normcase(os.path.normpath(np))
+                if np_norm in src_norm_set:
+                    tmp_path = os.path.join(os.path.dirname(op), f".mk_tmp_{uuid.uuid4().hex[:8]}_{os.path.basename(op)}")
+                    os.rename(ensure_long_path(op), ensure_long_path(tmp_path))
+                    temp_moves.append((tmp_path, op))
+                    staged_pairs.append((tmp_path, op, np))
+                else:
+                    staged_pairs.append((op, op, np))
+
+            # Фаза 2: финальное переименование
+            for cur_src, orig_old, final_new in staged_pairs:
+                os.rename(ensure_long_path(cur_src), ensure_long_path(final_new))
+                rename_pairs.append((final_new, orig_old))
+
             self.history.append(rename_pairs)
             MoveJournal.inst().add_entry(rename_pairs)
-            self.session_counters = simulated_counters
-            
-            # Обновляем RAM-кэш и UI
+
             for new_path, old_path in rename_pairs:
                 rel_old = safe_relpath(old_path, self.UNSORT_DIR)
                 rel_new = safe_relpath(new_path, self.UNSORT_DIR)
-                
-                # Обновляем files_queue
                 if rel_old in self.files_queue:
                     idx = self.files_queue.index(rel_old)
                     self.files_queue[idx] = rel_new
-                    
-                # Обновляем _raw_dir_files
-                if hasattr(self, '_raw_dir_files') and self._raw_dir_files:
+                if hasattr(self, "_raw_dir_files") and self._raw_dir_files:
                     for f_info in self._raw_dir_files:
-                        if os.path.normpath(f_info['rel_path']) == os.path.normpath(rel_old):
-                            f_info['rel_path'] = rel_new
+                        if os.path.normpath(f_info["rel_path"]) == os.path.normpath(rel_old):
+                            f_info["rel_path"] = rel_new
                             try:
-                                stat = os.stat(new_path)
-                                f_info['size'] = stat.st_size
-                                f_info['mtime'] = stat.st_mtime
-                                f_info['ctime'] = stat.st_ctime
+                                st = os.stat(ensure_long_path(new_path))
+                                f_info["size"] = st.st_size
+                                f_info["mtime"] = st.st_mtime
+                                f_info["ctime"] = st.st_ctime
                             except Exception:
                                 pass
                             break
-                            
                 self.viewer.update_file_path_in_view(old_path, new_path)
 
             if self.current_file_path and self.current_file_path in target_paths:
                 self.current_file_path = target_paths[self.current_file_path]
-                if getattr(self.viewer, 'current_view_mode', 0) == 2:
+                if getattr(self.viewer, "current_view_mode", 0) == 2:
                     self.lbl_filename.setText("")
                 else:
                     self.lbl_filename.setText(os.path.basename(self.current_file_path))
-                
-            if getattr(self.viewer, 'current_view_mode', -1) == 0:
+
+            if getattr(self.viewer, "current_view_mode", -1) == 0:
                 self.show_current_file()
             else:
                 self.on_selection_changed()
-                
+            return True
         except Exception as e:
-            logging.error(f"Affix batch rename error: {e}", exc_info=True)
-            # Откат в случае частичной ошибки на диске
+            logging.error(f"Batch rename error: {e}", exc_info=True)
             for np, op in reversed(rename_pairs):
                 try:
-                    os.rename(np, op)
+                    os.rename(ensure_long_path(np), ensure_long_path(op))
                 except Exception:
                     pass
-            QMessageBox.critical(self, AppContext.tr("err_title"), f"{AppContext.tr('msg_rename_affix_err')} {e}")
-            if getattr(self.viewer, 'current_view_mode', -1) == 0:
+            for tmp_p, orig_p in reversed(temp_moves):
+                try:
+                    if os.path.exists(ensure_long_path(tmp_p)):
+                        os.rename(ensure_long_path(tmp_p), ensure_long_path(orig_p))
+                except Exception:
+                    pass
+            QMessageBox.critical(self, AppContext.tr("err_title"), f"{AppContext.tr(err_msg_key)} {e}")
+            if getattr(self.viewer, "current_view_mode", -1) == 0:
                 self.show_current_file()
+            return False
         finally:
-            QTimer.singleShot(1000, lambda: setattr(self, '_ignore_watcher', False))
+            QTimer.singleShot(1000, lambda: setattr(self, "_ignore_watcher", False))
 
     def create_category(self):
         if not self.SORT_DIR or not os.path.exists(self.SORT_DIR): 

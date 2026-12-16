@@ -1085,11 +1085,8 @@ class SorterModule(QWidget, UiSetupMixin, FileOpsMixin, PlayerMixin, SorterHotke
                 self.btn_rot_r.show()
             self.show_current_file()
         else:
-            # Switched to Grid/List mode. Stop player.
-            if mode_idx == 2:
-                self.btn_rename_cur.hide()
-            else:
-                self.btn_rename_cur.show()
+            # Switched to Grid/List/Table mode. Stop player.
+            self.btn_rename_cur.show()
                 
             if hasattr(self, 'btn_rot_l') and self.btn_rot_l:
                 self.btn_rot_l.hide()
@@ -1155,8 +1152,8 @@ class SorterModule(QWidget, UiSetupMixin, FileOpsMixin, PlayerMixin, SorterHotke
         count = len(selected)
         
         if count > 1:
-            # Ручное переименование (карандаш) всегда заблокировано для множественного выделения
-            self.btn_rename_cur.setEnabled(False)
+            # Массовое переименование (карандаш) доступно до 999 файлов
+            self.btn_rename_cur.setEnabled(count <= 999)
             
             if count <= 40:
                 # Панель аффиксов разрешена

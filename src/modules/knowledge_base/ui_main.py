@@ -1247,12 +1247,12 @@ class KnowledgeBaseModule(QWidget):
         for ak, albl in attr_labels.items():
             mode = self.attr_filters.get(ak, "all")
             if mode == "has":
-                b = self._mk_pill(f"{albl}: Есть ×", lambda _k=ak: self._set_attr_filter(_k, "all"))
-                b.setStyleSheet("background: #14532d; color: #dcfce7; border: 1px solid #22c55e; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+                b = self._mk_pill(f"{albl}: Есть ×", lambda _=False, _k=ak: self._set_attr_filter(_k, "all"))
+                b.setStyleSheet("background: rgba(34, 197, 94, 40); color: #bbf7d0; border: 1px solid rgba(74, 222, 128, 140); border-radius: 10px; padding: 2px 8px; font-size: 11px;")
                 self.chips_flow.addWidget(b)
             elif mode == "none":
-                b = self._mk_pill(f"{albl}: Нет ×", lambda _k=ak: self._set_attr_filter(_k, "all"))
-                b.setStyleSheet("background: #450a0a; color: #fecaca; border: 1px solid #ef4444; border-radius: 10px; padding: 2px 8px; font-size: 11px;")
+                b = self._mk_pill(f"{albl}: Нет ×", lambda _=False, _k=ak: self._set_attr_filter(_k, "all"))
+                b.setStyleSheet("background: rgba(239, 68, 68, 40); color: #fecaca; border: 1px solid rgba(248, 113, 113, 140); border-radius: 10px; padding: 2px 8px; font-size: 11px;")
                 self.chips_flow.addWidget(b)
 
     def _refresh_left_panel(self) -> None:

@@ -297,6 +297,16 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     widget._set_attr_filter("tags", "none")
     attr_res = widget._get_filtered_files()
     assert [f["file_name"] for f in attr_res] == ["m0.jpg"]
+    # Клик по чипу в верхней полосе поиска сбрасывает соответствующий атрибут в "all"
+    attr_pills = [
+        widget.chips_flow.itemAt(i).widget()
+        for i in range(widget.chips_flow.count())
+        if hasattr(widget.chips_flow.itemAt(i).widget(), "text") and "Заметка: Есть" in widget.chips_flow.itemAt(i).widget().text()
+    ]
+    assert len(attr_pills) == 1
+    attr_pills[0].click()
+    assert widget.attr_filters["desc"] == "all"
+    assert widget.attr_filters["tags"] == "none"
     widget._reset_attr_filters()
     assert len(widget._get_filtered_files()) == 4
 

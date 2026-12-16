@@ -211,8 +211,8 @@ class KnowledgeBaseModule(QWidget):
         self.active_types: Set[str] = {"image", "video", "audio", "other"}
         self.active_exts: Set[str] = set()
         self.visible_statuses: Set[str] = {"new", "found", "not_found"}
-        self.attr_filters: Dict[str, str] = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
-        self.rating_op = "="
+        self.attr_filters: Dict[str, str] = {"tags": "all", "date": "all", "desc": "all"}
+        self.rating_op = ">="
         self.rating_star = 0
         self.no_rating_only = False
         self.date_field = "event"  # event | added | file
@@ -679,7 +679,7 @@ class KnowledgeBaseModule(QWidget):
         # 3.5. Фильтр заполненности атрибутов (Все / Есть / Нет)
         _, l_attr = self._mk_left_card("Разметка (атрибуты)", [self._mk_mini_pill("Сброс", self._reset_attr_filters)])
         self.attr_btns: Dict[str, Dict[str, QPushButton]] = {}
-        for key, title in [("tags", "Теги"), ("rating", "Оценка ★"), ("date", "Дата"), ("desc", "Заметка")]:
+        for key, title in [("tags", "Теги"), ("date", "Дата"), ("desc", "Заметка")]:
             arow = QHBoxLayout()
             arow.setSpacing(4)
             lbl_a = QLabel(title)
@@ -703,7 +703,7 @@ class KnowledgeBaseModule(QWidget):
         rrow.setSpacing(3)
         self.cb_rating_op = StyledComboBox()
         self.cb_rating_op.setFixedWidth(64)
-        for op, sym in [("=", "="), (">=", "≥"), ("<=", "≤"), (">", ">"), ("<", "<")]:
+        for op, sym in [(">=", "≥"), ("=", "="), ("<=", "≤"), (">", ">"), ("<", "<")]:
             self.cb_rating_op.addItem(sym, op)
         self.cb_rating_op.currentIndexChanged.connect(self._on_rating_op_changed)
         rrow.addWidget(self.cb_rating_op)
@@ -1085,11 +1085,6 @@ class KnowledgeBaseModule(QWidget):
                 continue
             if self.attr_filters["tags"] == "none" and f.get("tags"):
                 continue
-            r_val = int(f.get("rating", 0) or 0)
-            if self.attr_filters["rating"] == "has" and r_val == 0:
-                continue
-            if self.attr_filters["rating"] == "none" and r_val > 0:
-                continue
             if self.attr_filters["date"] == "has" and not f.get("event_year"):
                 continue
             if self.attr_filters["date"] == "none" and f.get("event_year"):
@@ -1248,7 +1243,7 @@ class KnowledgeBaseModule(QWidget):
             lbl = f"{self.date_from or '...'}..{self.date_to or '...'}" if (self.date_from or self.date_to) else f"{self.year_filter}"
             self.chips_flow.addWidget(self._mk_pill(f"{pref} {lbl} ×", self._reset_date_filter))
 
-        attr_labels = {"tags": "Теги", "rating": "★", "date": "Дата", "desc": "Заметка"}
+        attr_labels = {"tags": "Теги", "date": "Дата", "desc": "Заметка"}
         for ak, albl in attr_labels.items():
             mode = self.attr_filters.get(ak, "all")
             if mode == "has":
@@ -2202,11 +2197,11 @@ class KnowledgeBaseModule(QWidget):
         self._refresh_all_ui()
 
     def _reset_attr_filters(self) -> None:
-        self.attr_filters = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
+        self.attr_filters = {"tags": "all", "date": "all", "desc": "all"}
         self._refresh_all_ui()
 
     def _on_rating_op_changed(self) -> None:
-        self.rating_op = self.cb_rating_op.currentData() or "="
+        self.rating_op = self.cb_rating_op.currentData() or ">="
         self._refresh_all_ui()
 
     def _set_rating_star_filter(self, n: int) -> None:
@@ -2223,8 +2218,10 @@ class KnowledgeBaseModule(QWidget):
     def _reset_rating_filter(self) -> None:
         self.rating_star = 0
         self.no_rating_only = False
-        self.rating_op = "="
+        self.rating_op = ">="
+        self.cb_rating_op.blockSignals(True)
         self.cb_rating_op.setCurrentIndex(0)
+        self.cb_rating_op.blockSignals(False)
         self._refresh_all_ui()
 
     def _on_date_field_changed(self) -> None:
@@ -2315,7 +2312,7 @@ class KnowledgeBaseModule(QWidget):
         self.filter_mode = "types"
         self.active_types = {"image", "video", "audio", "other"}
         self.visible_statuses = {"new", "found", "not_found"}
-        self.attr_filters = {"tags": "all", "rating": "all", "date": "all", "desc": "all"}
+        self.attr_filters = {"tags": "all", "date": "all", "desc": "all"}
         self.selected_tags.clear()
         self.negated_tags.clear()
         self.selected_hashtags.clear()
@@ -2358,7 +2355,12 @@ class KnowledgeBaseModule(QWidget):
         self.selected_hashtags = set(q.get("hashtags", []))
         self.negated_hashtags = set(q.get("neg_hashtags", []))
         self.tag_logic = q.get("logic", "AND")
-        self.rating_op = q.get("rating_op", "=")
+        self.rating_op = q.get("rating_op", ">=")
+        ri = self.cb_rating_op.findData(self.rating_op)
+        if ri >= 0:
+            self.cb_rating_op.blockSignals(True)
+            self.cb_rating_op.setCurrentIndex(ri)
+            self.cb_rating_op.blockSignals(False)
         self.rating_star = int(q.get("rating_star", 0) or 0)
         self.no_rating_only = bool(q.get("no_rating", False))
         self.date_field = q.get("date_field", "event")
@@ -2370,7 +2372,7 @@ class KnowledgeBaseModule(QWidget):
         saved_attr = q.get("attr_filters") or {}
         self.attr_filters = {
             k: saved_attr.get(k, "all") if saved_attr.get(k) in ("all", "has", "none") else "all"
-            for k in ("tags", "rating", "date", "desc")
+            for k in ("tags", "date", "desc")
         }
         self.inp_date_from.set_iso_value(self.date_from)
         self.inp_date_to.set_iso_value(self.date_to)

@@ -288,7 +288,10 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     assert all(f["file_name"] != "m2.jpg" for f in filtered_after_hide)
     widget._toggle_status_eye("found")
 
-    # Проверка фильтров атрибутов (Есть заметка + Нет тегов)
+    # Проверка фильтров атрибутов (без дублирования оценки ★; по умолчанию >=)
+    assert set(widget.attr_btns.keys()) == {"tags", "date", "desc"}
+    assert widget.rating_op == ">="
+    assert widget.cb_rating_op.currentData() == ">="
     widget.intake_items[0]["description"] = "Заметка без тегов"
     widget._set_attr_filter("desc", "has")
     widget._set_attr_filter("tags", "none")

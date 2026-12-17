@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QPushButton, QLabel, QSizePolicy, QMenu, QMessageBox, 
     QDialog, QVBoxLayout, QFrame, QApplication
 )
-from PyQt6.QtCore import Qt, QMimeData, QUrl, QFile, QEvent, QSize
+from PyQt6.QtCore import Qt, QMimeData, QUrl, QFile, QEvent, QSize, QTimer
 from PyQt6.QtGui import QDrag, QDesktopServices, QAction, QIcon
 
 from config import AppContext

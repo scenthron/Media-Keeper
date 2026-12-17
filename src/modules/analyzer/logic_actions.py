@@ -12,7 +12,7 @@ from PyQt6.QtCore import Qt
 
 from config import AppContext
 from utils_common import format_size
-from utils_io import ensure_long_path, smart_move_file
+from utils_io import ensure_long_path, safe_path_exists, smart_move_file
 
 
 class AnalyzerActionsMixin:

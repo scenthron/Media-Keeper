@@ -21,6 +21,7 @@ from config import AppContext, VIEWER_DESIGN, APP_DESIGN
 from utils_extensions import VIDEO_EXTS, AUDIO_EXTS, IMAGE_EXTS
 from utils_io import ensure_long_path, strip_long_path_prefix
 from .ui_preview_popup import LargePreviewPopup
+from .thumbnail_loader import ThumbnailLoader
 from .viewer_items import (
     find_main_app, FileIconManager, SorterGridItemWidget, SorterListItemWidget,
     SorterGridGroupSeparatorWidget, SorterListGroupSeparatorWidget,

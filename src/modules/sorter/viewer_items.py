@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QSize, QRect, QFileInfo, QPoint, pyqtSignal
 from PyQt6.QtGui import (
-    QColor, QPixmap, QFont, QPainter, QFontMetrics, QIcon
+    QColor, QPixmap, QFont, QPainter, QFontMetrics, QIcon, QTransform
 )
 
 from config import AppContext, VIEWER_DESIGN, APP_DESIGN

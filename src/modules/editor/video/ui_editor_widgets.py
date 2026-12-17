@@ -1,5 +1,5 @@
 import os
-from PyQt6.QtWidgets import QLineEdit, QFrame, QSlider, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QCheckBox, QStyle, QStyleOptionSlider, QMenu
+from PyQt6.QtWidgets import QWidget, QLineEdit, QFrame, QSlider, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QCheckBox, QStyle, QStyleOptionSlider, QMenu
 from PyQt6.QtCore import Qt, pyqtSignal, QPoint, QPointF, QRect, QSize
 from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QIcon
 from config import AppContext, VIEWER_DESIGN, APP_DESIGN

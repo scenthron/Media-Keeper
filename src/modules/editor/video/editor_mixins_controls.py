@@ -8,7 +8,7 @@ import os
 import tempfile
 import logging
 from PyQt6.QtWidgets import QSpinBox, QListWidgetItem, QMessageBox
-from PyQt6.QtCore import Qt, QPoint, QSize, QRectF
+from PyQt6.QtCore import Qt, QPoint, QSize, QSizeF, QRectF
 from PyQt6.QtGui import QIcon, QColor, QTransform
 
 from config import AppContext, APP_DESIGN

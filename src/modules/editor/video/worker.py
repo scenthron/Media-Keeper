@@ -4,10 +4,12 @@ import subprocess
 import logging
 import json
 import re
+import tempfile
 from PyQt6.QtCore import QThread, pyqtSignal
 from logic_paths import get_ffmpeg_exe, get_ffprobe_exe
 from config import AppContext
 from modules.shared.ffmpeg_errors import parse_ffmpeg_error_detail
+from utils_io import is_dir_writable
 
 class ProbeWorker(QThread):
     """
@@ -66,7 +68,14 @@ class ProbeWorker(QThread):
                 startupinfo = subprocess.STARTUPINFO()
                 startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
                 
-            proc = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
+            proc = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                startupinfo=startupinfo,
+                cwd=tempfile.gettempdir(),
+            )
             info = json.loads(proc.stdout)
             
             fmt = info.get('format', {})
@@ -199,6 +208,18 @@ class ConversionWorker(QThread):
             output_dir = self.settings.get('output_dir', '')
             if not output_dir:
                 output_dir = os.path.dirname(input_path)
+
+            can_write, write_err = is_dir_writable(output_dir)
+            if not can_write:
+                err_msg = (
+                    f"Нет прав на запись в папку вывода:\n{output_dir}\n({write_err})\n"
+                    f"Выберите другую папку для сохранения."
+                    if AppContext.is_ru()
+                    else f"No write permission for output folder:\n{output_dir}\n({write_err})\nPlease choose another output folder."
+                )
+                logging.error(f"[VideoWorker] Output directory is not writable: {output_dir} ({write_err})")
+                self.file_finished.emit(input_path, False, err_msg)
+                continue
             
             name, ext = os.path.splitext(os.path.basename(input_path))
             postfix = self.settings.get('postfix', '')
@@ -475,11 +496,13 @@ class ConversionWorker(QThread):
         try:
             self.current_process = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 universal_newlines=True,
                 bufsize=1,
                 startupinfo=startupinfo,
+                cwd=tempfile.gettempdir(),
                 encoding='utf-8',
                 errors='replace'
             )

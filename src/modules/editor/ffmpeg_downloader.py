@@ -203,6 +203,14 @@ class FFmpegDownloaderWorker(QThread):
                     os.remove(target_ffprobe)
                 if os.path.exists(extracted_ffprobe):
                     os.rename(extracted_ffprobe, target_ffprobe)
+
+                # Снимаем возможные Read-only и Zone.Identifier со скачанных бинарников
+                try:
+                    from utils_io import unblock_file_system_attributes
+                    unblock_file_system_attributes(target_ffmpeg)
+                    unblock_file_system_attributes(target_ffprobe)
+                except Exception as unb_e:
+                    logging.debug(f"Не удалось очистить атрибуты FFmpeg: {unb_e}")
                 
                 # Удаляем временную директорию
                 try:

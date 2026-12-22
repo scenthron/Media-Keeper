@@ -334,7 +334,7 @@ class EditorPlaybackMixin:
                 cmd.extend(["-vf", ",".join(filters)])
             cmd.extend(["-frames:v", "1", "-f", "image2", temp_path])
             
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=tempfile.gettempdir(), creationflags=subprocess.CREATE_NO_WINDOW)
             
             if os.path.exists(temp_path):
                 img = QPixmap(temp_path)

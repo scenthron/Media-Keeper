@@ -178,6 +178,33 @@ class TestVideoFFmpegCommands(unittest.TestCase):
         self.assertIn("crop=", fc)
         self.assertIn("concat=", fc)
 
+    def test_is_dir_writable_and_unblock_readonly(self):
+        import ctypes
+        import tempfile
+        from utils_io import is_dir_writable, unblock_file_system_attributes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ok, err = is_dir_writable(tmp)
+            self.assertTrue(ok, err)
+
+            # На несуществующем пути под файлом (невозможно создать директорию) — False
+            blocker = os.path.join(tmp, "file_blocker")
+            with open(blocker, "wb") as f:
+                f.write(b"x")
+            ok_bad, err_bad = is_dir_writable(os.path.join(blocker, "sub"))
+            self.assertFalse(ok_bad)
+            self.assertTrue(bool(err_bad))
+
+            # Проверка снятия FILE_ATTRIBUTE_READONLY (0x1)
+            if os.name == "nt":
+                bin_f = os.path.join(tmp, "dummy_ffmpeg.exe")
+                with open(bin_f, "wb") as f:
+                    f.write(b"MZ")
+                ctypes.windll.kernel32.SetFileAttributesW(bin_f, 0x1)
+                self.assertTrue(bool(ctypes.windll.kernel32.GetFileAttributesW(bin_f) & 0x1))
+                self.assertTrue(unblock_file_system_attributes(bin_f))
+                self.assertFalse(bool(ctypes.windll.kernel32.GetFileAttributesW(bin_f) & 0x1))
+
 
 if __name__ == "__main__":
     unittest.main()

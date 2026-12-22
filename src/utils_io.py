@@ -338,16 +338,34 @@ def unblock_file_system_attributes(path: str) -> bool:
         except Exception as e:
             logging.debug(f"[unblock_file_system_attributes] Ошибка удаления Zone.Identifier для {path}: {e}")
 
-        # 2. Сброс FILE_ATTRIBUTE_TEMPORARY
+        # 2. Сброс FILE_ATTRIBUTE_TEMPORARY (0x100) и FILE_ATTRIBUTE_READONLY (0x1)
         try:
             long_path = ensure_long_path(path)
             attrs = ctypes.windll.kernel32.GetFileAttributesW(long_path)
-            if attrs != -1 and (attrs & 0x100):
-                new_attrs = attrs & ~0x100
+            if attrs != -1 and (attrs & (0x100 | 0x1)):
+                new_attrs = attrs & ~(0x100 | 0x1)
                 if ctypes.windll.kernel32.SetFileAttributesW(long_path, new_attrs):
                     cleaned = True
         except Exception as e:
             logging.debug(f"[unblock_file_system_attributes] Ошибка сброса атрибутов для {path}: {e}")
 
     return cleaned
+
+
+def is_dir_writable(dir_path: str) -> tuple[bool, str]:
+    """Проверяет реальную возможность создания и удаления файла в директории."""
+    import uuid
+
+    if not dir_path:
+        return False, "Путь к папке не задан."
+    long_dir = ensure_long_path(os.path.normpath(dir_path))
+    try:
+        os.makedirs(long_dir, exist_ok=True)
+        probe_path = os.path.join(long_dir, f".mk_write_test_{uuid.uuid4().hex[:8]}.tmp")
+        with open(probe_path, "wb") as f:
+            f.write(b"1")
+        os.remove(probe_path)
+        return True, ""
+    except Exception as e:
+        return False, str(e)
 

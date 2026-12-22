@@ -4,6 +4,7 @@ import subprocess
 import re
 import json
 import logging
+import tempfile
 from PyQt6.QtCore import QThread, pyqtSignal
 from logic_paths import get_ffmpeg_exe, get_ffprobe_exe
 from config import AppContext
@@ -446,11 +447,13 @@ class VideoEditorWorker(QThread):
         try:
             self.process = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 universal_newlines=True,
                 bufsize=1,
                 startupinfo=startupinfo,
+                cwd=tempfile.gettempdir(),
                 encoding='utf-8',
                 errors='replace'
             )
@@ -516,7 +519,7 @@ class VideoEditorWorker(QThread):
             if os.name == 'nt':
                 startupinfo = subprocess.STARTUPINFO()
                 startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            proc = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, startupinfo=startupinfo, cwd=tempfile.gettempdir())
             data = json.loads(proc.stdout)
             return len(data.get('streams', [])) > 0
         except Exception as e:
@@ -536,7 +539,7 @@ class VideoEditorWorker(QThread):
             if os.name == 'nt':
                 startupinfo = subprocess.STARTUPINFO()
                 startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            proc = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, startupinfo=startupinfo, cwd=tempfile.gettempdir())
             data = json.loads(proc.stdout)
             
             fmt = data.get('format', {})

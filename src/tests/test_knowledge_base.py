@@ -207,14 +207,13 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     roots = widget.db.get_pc_info()["roots"]
     assert os.path.normpath(str(folder)) in roots
 
-    # Проверка отложенного применения приоритета групп на карточки
+    # Проверка немедленного применения приоритета групп на карточки при перемещении группы
     old_first_gid = widget.groups_cache[0]["uuid"]
     old_second_gid = widget.groups_cache[1]["uuid"]
     widget._move_group(old_second_gid, -1)
     assert widget.groups_cache[0]["uuid"] == old_second_gid
-    assert widget.card_tag_priority[old_first_gid] == 0
-    widget._apply_group_priority_to_cards()
     assert widget.card_tag_priority[old_second_gid] == 0
+    assert widget.card_tag_priority[old_first_gid] == 1
 
     # Удаление последней базы из списка: файл на диске остаётся, база становится не выбрана
     widget._remove_active_db_from_list()
@@ -345,15 +344,55 @@ def test_kb_widget_smoke(qapp, tmp_path, monkeypatch):
     tiny_blob = bytes(tiny_buf.data())
 
     widget.intake_items = [
-        {"uuid": "u-hq", "full_path": str(hq_img), "file_name": "hq_photo.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
-        {"uuid": "u-miss", "full_path": str(tmp_path / "missing.png"), "file_name": "missing.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
+        {"uuid": "", "full_path": str(hq_img), "file_name": "hq_photo.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
+        {"uuid": "", "full_path": str(tmp_path / "missing.png"), "file_name": "missing.png", "size": 1000, "mime_type": "image", "ext": ".png", "tags": [], "thumbnail_blob": tiny_blob},
     ]
-    widget._on_card_clicked("u-hq", Qt.KeyboardModifier.NoModifier)
+    widget._on_card_clicked(str(hq_img), Qt.KeyboardModifier.NoModifier)
     assert widget._active_preview_pm is not None
     assert widget._active_preview_pm.width() == 600
-    widget._on_card_clicked("u-miss", Qt.KeyboardModifier.NoModifier)
+    widget._on_card_clicked(str(tmp_path / "missing.png"), Qt.KeyboardModifier.NoModifier)
     assert widget._active_preview_pm is not None
     assert widget._active_preview_pm.width() == 64
+
+    # Проверка новых функций v1.18: фильтр тегов слева, быстрый ввод тега, единая сортировка, пагинация, Лайтбокс, Чистая галерея и Расширенный фильтр дат
+    t0 = widget.tags_cache[0]
+    widget._on_filter_tag_left(t0["uuid"])
+    assert t0["uuid"] in widget.selected_tags
+    widget._toggle_negate_tag(t0["uuid"])
+    assert t0["uuid"] in widget.negated_tags
+    widget._toggle_negate_tag(t0["uuid"])
+    assert t0["uuid"] not in widget.negated_tags
+
+    widget._on_card_clicked(str(hq_img), Qt.KeyboardModifier.NoModifier)
+    widget.inp_quick_tag.setText(t0["name"][:3])
+    widget._on_quick_tag_enter()
+    assert t0["uuid"] in widget.intake_items[0]["tags"]
+
+    widget.cb_sort.setCurrentIndex(widget.cb_sort.findData("size_desc"))
+    assert widget.sort_by == "size" and widget.sort_dir == "desc"
+
+    assert widget.adv_date_box.isVisible() is False
+    widget._toggle_adv_date()
+    assert widget.adv_date_box.isVisible() is True
+
+    widget.page_size = 1
+    widget._refresh_grid()
+    assert widget.grid_flow.count() == 1
+    widget._change_page(1)
+    assert widget.cur_page == 2
+
+    widget._set_view_mode("lightbox")
+    assert widget.lightbox_view.isVisible() is True
+    assert widget.pager_bar.isVisible() is False
+    widget.lightbox_view.step(1)
+    widget._set_view_mode("grid")
+    assert widget.lightbox_view.isVisible() is False
+
+    widget._toggle_focus_mode()
+    assert widget.focus_mode is True
+    assert widget.left_scroll.isVisible() is False
+    assert widget.right_scroll.isVisible() is False
+    widget._toggle_focus_mode()
 
     widget.close()
     widget.deleteLater()

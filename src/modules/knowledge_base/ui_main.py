@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from config import AppContext
 from logic_paths import get_app_data_dir
 from modules.knowledge_base.db_schema import KnowledgeBaseDB, SchemaVersionError
+from modules.knowledge_base.ui_lightbox import KBLightboxWidget
 from modules.knowledge_base.ui_dialogs import (
     ActionLogDialog,
     DarkConfirmDialog,
@@ -230,7 +231,11 @@ class KnowledgeBaseModule(QWidget):
 
         self.sort_dir = "asc"
         self.sort_by = "name"
-        self.view_mode = "grid"  # grid | table
+        self.view_mode = "grid"  # grid | table | lightbox
+        self.focus_mode = False
+        self.cur_page = 1
+        self.page_size = 100
+        self.adv_date_open = False
         self.preview_height = 160
         self._active_preview_pm: Optional[QPixmap] = None
         self._active_preview_fid: Optional[str] = None
@@ -383,6 +388,8 @@ class KnowledgeBaseModule(QWidget):
         tl.addWidget(self.btn_exts)
         tl.addStretch()
 
+        self.btn_focus_mode = self._mk_pill("🖥 Чистая галерея (Tab)", self._toggle_focus_mode)
+        tl.addWidget(self.btn_focus_mode)
         self.btn_pc_alias = self._mk_pill("💻 ПК", self._edit_pc_alias)
         tl.addWidget(self.btn_pc_alias)
         self.btn_journal = self._mk_pill("📜 Журнал", self._open_journal)
@@ -395,11 +402,11 @@ class KnowledgeBaseModule(QWidget):
         body.setSpacing(0)
 
         # Левая панель
-        left_scroll = QScrollArea()
-        left_scroll.setFixedWidth(328)
-        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setStyleSheet(f"QScrollArea {{ background: #202023; border: none; border-right: 1px solid {BORDER_DEFAULT}; }}")
+        self.left_scroll = QScrollArea()
+        self.left_scroll.setFixedWidth(328)
+        self.left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setStyleSheet(f"QScrollArea {{ background: #202023; border: none; border-right: 1px solid {BORDER_DEFAULT}; }}")
         left_inner = QWidget()
         left_inner.setMinimumWidth(0)
         left_inner.setStyleSheet("background: #202023;")
@@ -408,8 +415,8 @@ class KnowledgeBaseModule(QWidget):
         self.left_lay.setSpacing(8)
         self._build_left_cards()
         self.left_lay.addStretch()
-        left_scroll.setWidget(left_inner)
-        body.addWidget(left_scroll)
+        self.left_scroll.setWidget(left_inner)
+        body.addWidget(self.left_scroll)
 
         # Сплиттер для Центра + Правой колонки (чтобы правая колонка тянулась!)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -496,23 +503,23 @@ class KnowledgeBaseModule(QWidget):
         self.btn_clear_sel.setVisible(False)
         gtbl.addWidget(self.btn_clear_sel)
 
-        self.cb_sort_dir = StyledComboBox()
-        self.cb_sort_dir.addItem("↑ Возр.", "asc")
-        self.cb_sort_dir.addItem("↓ Убыв.", "desc")
-        self.cb_sort_dir.currentIndexChanged.connect(self._on_sort_changed)
-        gtbl.addWidget(self.cb_sort_dir)
-
-        self.cb_sort_by = StyledComboBox()
-        for val, lbl in [("status", "Статус"), ("type", "Тип файла"), ("name", "Имя"), ("date", "Дата"), ("rating", "Оценка ★"), ("size", "Размер")]:
-            self.cb_sort_by.addItem(lbl, val)
-        idx_name = self.cb_sort_by.findData("name")
-        if idx_name >= 0:
-            self.cb_sort_by.setCurrentIndex(idx_name)
-        self.cb_sort_by.currentIndexChanged.connect(self._on_sort_changed)
-        gtbl.addWidget(self.cb_sort_by)
+        self.cb_sort = StyledComboBox()
+        for val, lbl in [
+            ("name_asc", "Сорт: Имя (А → Я)"),
+            ("name_desc", "Сорт: Имя (Я → А)"),
+            ("date_desc", "Сорт: Дата (новые)"),
+            ("date_asc", "Сорт: Дата (старые)"),
+            ("size_desc", "Сорт: Размер (большие)"),
+            ("size_asc", "Сорт: Размер (маленькие)"),
+            ("rating_desc", "Сорт: Оценка ★"),
+            ("status_asc", "Сорт: Статус"),
+        ]:
+            self.cb_sort.addItem(lbl, val)
+        self.cb_sort.currentIndexChanged.connect(self._on_sort_changed)
+        gtbl.addWidget(self.cb_sort)
 
         gtbl.addStretch()
-        self.btn_quick_prev = self._mk_pill("F1", self._toggle_quick_preview)
+        self.btn_quick_prev = self._mk_pill("👁 Предпросмотр (F1)", self._toggle_quick_preview)
         gtbl.addWidget(self.btn_quick_prev)
         self.btn_view_grid = self._mk_pill("Плитка", lambda: self._set_view_mode("grid"))
         self.btn_view_grid.setIcon(QIcon(self._icon_path("view_grid.svg")))
@@ -520,8 +527,10 @@ class KnowledgeBaseModule(QWidget):
         self.btn_view_table = self._mk_pill("Таблица", lambda: self._set_view_mode("table"))
         self.btn_view_table.setIcon(QIcon(self._icon_path("view_list.svg")))
         self.btn_view_table.setIconSize(QSize(13, 13))
+        self.btn_view_lightbox = self._mk_pill("🖼 Лайтбокс", lambda: self._set_view_mode("lightbox"))
         gtbl.addWidget(self.btn_view_grid)
         gtbl.addWidget(self.btn_view_table)
+        gtbl.addWidget(self.btn_view_lightbox)
         cl.addWidget(gtb)
 
         # Инфо-полоса режима («Просмотр и поиск» ↔ «Режим разбора»)
@@ -557,16 +566,47 @@ class KnowledgeBaseModule(QWidget):
         self.table_view.cellClicked.connect(self._on_table_cell_clicked)
         self.table_view.cellDoubleClicked.connect(self._on_table_cell_dbl)
 
+        self.lightbox_view = KBLightboxWidget(self)
+        self.lightbox_view.setVisible(False)
+        self.lightbox_view.file_selected.connect(self._on_lightbox_file_selected)
+        self.lightbox_view.export_finished.connect(self._on_lightbox_export_finished)
+
         cl.addWidget(self.grid_scroll, 1)
         cl.addWidget(self.table_view, 1)
+        cl.addWidget(self.lightbox_view, 1)
+
+        # Нижняя панель пагинации
+        self.pager_bar = QFrame()
+        self.pager_bar.setStyleSheet(f"QFrame {{ background: #1c1c20; border-top: 1px solid {BORDER_DEFAULT}; }}")
+        pgl = QHBoxLayout(self.pager_bar)
+        pgl.setContentsMargins(10, 4, 10, 4)
+        pgl.setSpacing(6)
+        self.lbl_pager = QLabel("Страница 1 из 1")
+        self.lbl_pager.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11.5px; border: none;")
+        self.btn_prev_page = self._mk_mini_pill("◀ Назад", lambda: self._change_page(-1))
+        self.btn_next_page = self._mk_mini_pill("Вперёд ▶", lambda: self._change_page(1))
+        self.cb_page_size = StyledComboBox()
+        for ps in (50, 100, 200):
+            self.cb_page_size.addItem(f"{ps} / стр", ps)
+        idx_100 = self.cb_page_size.findData(100)
+        if idx_100 >= 0:
+            self.cb_page_size.setCurrentIndex(idx_100)
+        self.cb_page_size.currentIndexChanged.connect(self._on_page_size_changed)
+        pgl.addWidget(self.lbl_pager)
+        pgl.addStretch()
+        pgl.addWidget(self.btn_prev_page)
+        pgl.addWidget(self.btn_next_page)
+        pgl.addWidget(self.cb_page_size)
+        cl.addWidget(self.pager_bar)
+
         self.splitter.addWidget(center_w)
 
         # Правая панель (растягиваемая)
-        right_scroll = QScrollArea()
-        right_scroll.setMinimumWidth(420)
-        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setStyleSheet(f"QScrollArea {{ background: {BG_PANEL}; border: none; }}")
+        self.right_scroll = QScrollArea()
+        self.right_scroll.setMinimumWidth(420)
+        self.right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.right_scroll.setWidgetResizable(True)
+        self.right_scroll.setStyleSheet(f"QScrollArea {{ background: {BG_PANEL}; border: none; }}")
         right_inner = QWidget()
         right_inner.setMinimumWidth(0)
         right_inner.setStyleSheet(f"background: {BG_PANEL};")
@@ -575,8 +615,8 @@ class KnowledgeBaseModule(QWidget):
         self.right_lay.setSpacing(8)
         self._build_right_panel()
         self.right_lay.addStretch()
-        right_scroll.setWidget(right_inner)
-        self.splitter.addWidget(right_scroll)
+        self.right_scroll.setWidget(right_inner)
+        self.splitter.addWidget(self.right_scroll)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setSizes([720, 440])
@@ -697,7 +737,13 @@ class KnowledgeBaseModule(QWidget):
             l_attr.addLayout(arow)
         self._refresh_attr_buttons()
 
-        # 4. Оценка ★
+        # 4. Фильтр по тегам (ЛКМ = выбрать, ПКМ = НЕ)
+        _, l_ft = self._mk_left_card("Фильтр по тегам", [])
+        self.left_tags_wrap = QWidget()
+        self.left_tags_flow = FlowLayout(self.left_tags_wrap, margin=0, spacing=4)
+        l_ft.addWidget(self.left_tags_wrap)
+
+        # 5. Оценка ★
         _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_mini_pill("Сброс", self._reset_rating_filter)])
         rrow = QHBoxLayout()
         rrow.setSpacing(3)
@@ -715,7 +761,7 @@ class KnowledgeBaseModule(QWidget):
         rrow.addWidget(self.btn_no_rating)
         l_rt.addLayout(rrow)
 
-        # 5. Фильтр по дате (3 типа дат + Сегодня/Вчера + От—До)
+        # 6. Фильтр по дате (простой по умолчанию + кнопка Расширенный)
         _, l_dt = self._mk_left_card(
             "Фильтр по дате",
             [
@@ -724,6 +770,21 @@ class KnowledgeBaseModule(QWidget):
                 self._mk_mini_pill("Все", self._reset_date_filter),
             ],
         )
+        dt_top = QHBoxLayout()
+        dt_top.setSpacing(4)
+        self.cb_year = StyledComboBox()
+        self.cb_year.setMinimumWidth(0)
+        self.cb_year.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.cb_year.currentIndexChanged.connect(self._on_year_changed)
+        self.btn_adv_date = self._mk_mini_pill("⚙ Расширенный ▾", self._toggle_adv_date, "Выбор типа даты, месяца/дня и диапазона")
+        dt_top.addWidget(self.cb_year, 1)
+        dt_top.addWidget(self.btn_adv_date)
+        l_dt.addLayout(dt_top)
+
+        self.adv_date_box = QWidget()
+        adv_l = QVBoxLayout(self.adv_date_box)
+        adv_l.setContentsMargins(0, 4, 0, 0)
+        adv_l.setSpacing(4)
         self.cb_date_field = StyledComboBox()
         self.cb_date_field.setMinimumWidth(0)
         self.cb_date_field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -731,23 +792,20 @@ class KnowledgeBaseModule(QWidget):
         self.cb_date_field.addItem("Дата добавления в БД", "added")
         self.cb_date_field.addItem("Дата файла (EXIF/mtime)", "file")
         self.cb_date_field.currentIndexChanged.connect(self._on_date_field_changed)
-        l_dt.addWidget(self.cb_date_field)
+        adv_l.addWidget(self.cb_date_field)
 
         d_row = QHBoxLayout()
         d_row.setSpacing(4)
-        self.cb_year = StyledComboBox()
         self.cb_month = StyledComboBox()
         self.cb_day = StyledComboBox()
-        for cb in (self.cb_year, self.cb_month, self.cb_day):
+        for cb in (self.cb_month, self.cb_day):
             cb.setMinimumWidth(0)
             cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.cb_year.currentIndexChanged.connect(self._on_year_changed)
         self.cb_month.currentIndexChanged.connect(self._on_month_changed)
         self.cb_day.currentIndexChanged.connect(self._on_day_changed)
-        d_row.addWidget(self.cb_year, 1)
         d_row.addWidget(self.cb_month, 1)
         d_row.addWidget(self.cb_day, 1)
-        l_dt.addLayout(d_row)
+        adv_l.addLayout(d_row)
 
         rng_row = QHBoxLayout()
         rng_row.setSpacing(4)
@@ -759,7 +817,9 @@ class KnowledgeBaseModule(QWidget):
         self.inp_date_to.dateChanged.connect(lambda _d: self._on_date_range_changed())
         rng_row.addWidget(self.inp_date_from, 1)
         rng_row.addWidget(self.inp_date_to, 1)
-        l_dt.addLayout(rng_row)
+        adv_l.addLayout(rng_row)
+        self.adv_date_box.setVisible(False)
+        l_dt.addWidget(self.adv_date_box)
 
         # 6. Пользовательские фильтры
         _, l_sf = self._mk_left_card("Пользовательские фильтры", [])
@@ -864,14 +924,10 @@ class KnowledgeBaseModule(QWidget):
         tl.setSpacing(6)
 
         hdr_t = QHBoxLayout()
-        lbl_at = QLabel("НАЗНАЧЕННЫЕ ТЕГИ")
-        lbl_at.setStyleSheet("color: #3b82f6; font-size: 10.5px; font-weight: bold; border: none;")
+        lbl_at = QLabel("НАЗНАЧЕНИЕ ТЕГОВ")
+        lbl_at.setStyleSheet("color: #22c55e; font-size: 10.5px; font-weight: bold; border: none;")
         hdr_t.addWidget(lbl_at)
         hdr_t.addStretch()
-        self.btn_apply_tag_order = self._mk_mini_pill(
-            "↻ Порядок", self._apply_group_priority_to_cards, "Применить порядок групп к тегам на карточках"
-        )
-        hdr_t.addWidget(self.btn_apply_tag_order)
         self.btn_collapse_all_groups = self._mk_mini_pill("Свернуть все", self._toggle_all_groups)
         hdr_t.addWidget(self.btn_collapse_all_groups)
         tl.addLayout(hdr_t)
@@ -887,29 +943,12 @@ class KnowledgeBaseModule(QWidget):
         tl.addWidget(self.lbl_rec_title)
         tl.addWidget(self.rec_wrap)
 
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(6)
-        self.btn_mode_filter = self._mk_pill("Фильтр", lambda: self._set_tag_mode("filter"))
-        self.btn_mode_filter.setIcon(QIcon(self._icon_path("funnel.svg")))
-        self.btn_mode_filter.setIconSize(QSize(13, 13))
-        self.btn_mode_filter.setMinimumWidth(0)
-        self.btn_mode_assign = self._mk_pill("Назначение", lambda: self._set_tag_mode("assign"))
-        self.btn_mode_assign.setIcon(QIcon(self._icon_path("tag-color.svg")))
-        self.btn_mode_assign.setIconSize(QSize(13, 13))
-        self.btn_mode_assign.setMinimumWidth(0)
-        mode_row.addWidget(self.btn_mode_filter, 1)
-        mode_row.addWidget(self.btn_mode_assign, 1)
-        tl.addLayout(mode_row)
-
-        self.submode_row_w = QWidget()
-        sm_l = QHBoxLayout(self.submode_row_w)
-        sm_l.setContentsMargins(0, 0, 0, 0)
-        self.btn_sub_normal = self._mk_pill("Назначение", lambda: self._set_assign_submode("normal"))
-        self.btn_sub_edit = self._mk_pill("✏️ Редактировать", lambda: self._set_assign_submode("edit"))
-        self.btn_sub_delete = self._mk_pill("🗑 Удаление", lambda: self._set_assign_submode("delete"))
-        for b in (self.btn_sub_normal, self.btn_sub_edit, self.btn_sub_delete):
-            sm_l.addWidget(b, 1)
-        tl.addWidget(self.submode_row_w)
+        self.inp_quick_tag = QLineEdit()
+        self.inp_quick_tag.setPlaceholderText("⚡ Быстрый поиск тега (Ctrl+T) + Enter...")
+        self.inp_quick_tag.setStyleSheet(SEARCH_INPUT_QSS)
+        self.inp_quick_tag.textChanged.connect(lambda _t: self._refresh_right_panel())
+        self.inp_quick_tag.returnPressed.connect(self._on_quick_tag_enter)
+        tl.addWidget(self.inp_quick_tag)
 
         self.btn_new_group = self._mk_pill("+ Новая группа тегов", lambda: self._open_entity_builder("group", None))
         tl.addWidget(self.btn_new_group)
@@ -921,11 +960,18 @@ class KnowledgeBaseModule(QWidget):
 
     def _bind_shortcuts(self) -> None:
         QShortcut(QKeySequence("F1"), self, activated=self._toggle_quick_preview)
+        QShortcut(QKeySequence("Tab"), self, activated=self._toggle_focus_mode)
+        QShortcut(QKeySequence("Ctrl+T"), self, activated=lambda: self.inp_quick_tag.setFocus())
+        QShortcut(QKeySequence("I"), self, activated=self._shortcut_toggle_lb_overlay)
         QShortcut(QKeySequence("Ctrl+A"), self, activated=self._shortcut_select_all)
         QShortcut(QKeySequence("Left"), self, activated=lambda: self._step_file_if_no_input(-1))
         QShortcut(QKeySequence("Right"), self, activated=lambda: self._step_file_if_no_input(1))
         for n in range(6):
             QShortcut(QKeySequence(str(n)), self, activated=lambda num=n: self._shortcut_rating(num))
+
+    def _shortcut_toggle_lb_overlay(self) -> None:
+        if not self._focus_in_text_input() and self.view_mode == "lightbox":
+            self.lightbox_view.toggle_overlay()
 
     def _focus_in_text_input(self) -> bool:
         fw = QApplication.focusWidget()
@@ -1152,7 +1198,7 @@ class KnowledgeBaseModule(QWidget):
                         continue
             out.append(f)
 
-        st_order = {"untagged": 0, "found": 1, "not_found": 2}
+        st_order = {"new": 0, "found": 1, "not_found": 2}
         rev = self.sort_dir == "desc"
         if self.sort_by == "status":
             out.sort(key=lambda x: st_order.get(self._get_file_status(x), 9), reverse=rev)
@@ -1282,6 +1328,7 @@ class KnowledgeBaseModule(QWidget):
             lbl_e.setStyleSheet("color: #666; font-size: 11px; border: none;")
             self.roots_lay.addWidget(lbl_e)
             self._clear_layout(self.statuses_lay)
+            self._clear_layout(self.left_tags_flow)
             self._clear_layout(self.saved_filters_flow)
             return
 
@@ -1339,6 +1386,28 @@ class KnowledgeBaseModule(QWidget):
         # Звёзды
         self.filter_stars.set_rating(0 if self.no_rating_only else self.rating_star)
         self.btn_no_rating.setStyleSheet(self._pill_qss(self.no_rating_only))
+
+        # Фильтр по тегам (левая панель)
+        self._clear_layout(self.left_tags_flow)
+        f_pool = self._get_filtered_files(skip_tags=False)
+        f_counts = {t["uuid"]: sum(1 for f in f_pool if t["uuid"] in f.get("tags", [])) for t in self.tags_cache}
+        if not self.tags_cache:
+            lbl_nt = QLabel("Тегов пока нет")
+            lbl_nt.setStyleSheet("color: #666; font-size: 11px; border: none;")
+            self.left_tags_flow.addWidget(lbl_nt)
+        for t in self.tags_cache:
+            tid = t["uuid"]
+            sel = tid in self.selected_tags
+            neg = tid in self.negated_tags
+            cnt = f_counts.get(tid, 0)
+            ch = TagChipWidget(
+                tid, t["name"], t.get("icon", ""), t.get("style", ""),
+                count=cnt, prefix=("НЕ " if neg else ""), selected=sel, negated=neg,
+                dimmed=(cnt == 0 and not sel and not neg),
+            )
+            ch.left_clicked.connect(self._on_filter_tag_left)
+            ch.right_clicked.connect(self._toggle_negate_tag)
+            self.left_tags_flow.addWidget(ch)
 
         # Каскад дат
         years = sorted({self._get_date_parts(f)[0] for f in self.files_cache if self._get_date_parts(f)[0]}, reverse=True)
@@ -1419,13 +1488,32 @@ class KnowledgeBaseModule(QWidget):
         self.btn_quick_prev.setStyleSheet(self._pill_qss(self.quick_preview_on))
         self.btn_view_grid.setStyleSheet(self._pill_qss(self.view_mode == "grid"))
         self.btn_view_table.setStyleSheet(self._pill_qss(self.view_mode == "table"))
+        self.btn_view_lightbox.setStyleSheet(self._pill_qss(self.view_mode == "lightbox"))
 
         self.grid_scroll.setVisible(self.view_mode == "grid")
         self.table_view.setVisible(self.view_mode == "table")
+        self.lightbox_view.setVisible(self.view_mode == "lightbox")
+        self.pager_bar.setVisible(self.view_mode != "lightbox")
+
+        if self.view_mode == "lightbox":
+            self.lightbox_view.set_data(files, self.tags_map, self.active_file_uuid)
+            return
+        self.lightbox_view.stop_media()
+
+        total_pages = max(1, (len(files) + self.page_size - 1) // self.page_size)
+        if self.cur_page > total_pages:
+            self.cur_page = total_pages
+        if self.cur_page < 1:
+            self.cur_page = 1
+        start_idx = (self.cur_page - 1) * self.page_size
+        page_items = files[start_idx:start_idx + self.page_size]
+        self.lbl_pager.setText(f"Страница {self.cur_page} из {total_pages} (показано {len(page_items)} из {len(files)})")
+        self.btn_prev_page.setEnabled(self.cur_page > 1)
+        self.btn_next_page.setEnabled(self.cur_page < total_pages)
 
         if self.view_mode == "table":
-            self.table_view.setRowCount(len(files))
-            for r, f in enumerate(files):
+            self.table_view.setRowCount(len(page_items))
+            for r, f in enumerate(page_items):
                 fid = self._file_id(f)
                 self.table_view.setItem(r, 0, QTableWidgetItem(f.get("file_name", "")))
                 st = self._get_file_status(f)
@@ -1441,7 +1529,7 @@ class KnowledgeBaseModule(QWidget):
             return
 
         self._clear_layout(self.grid_flow)
-        if not files:
+        if not page_items:
             msg = (
                 "База знаний не выбрана. Нажмите «Открыть», «+ Новая» или перетащите файл .mkdb в левую панель."
                 if not self.db and not in_intake
@@ -1453,7 +1541,7 @@ class KnowledgeBaseModule(QWidget):
             self.grid_flow.addWidget(lbl)
             return
 
-        for f in files:
+        for f in page_items:
             fid = self._file_id(f)
             card = KBFileCardWidget(
                 f, self.tags_map,
@@ -1568,8 +1656,8 @@ class KnowledgeBaseModule(QWidget):
                 ch.left_clicked.connect(self._remove_tag_from_targets)
                 self.assigned_flow.addWidget(ch)
 
-        # Рекомендуемые (ТОЛЬКО в режиме Назначение, исключая свёрнутые группы и подгруппы)
-        show_rec = self.tag_mode == "assign" and bool(targets)
+        # Рекомендуемые (исключая свёрнутые группы и подгруппы)
+        show_rec = bool(targets)
         self.lbl_rec_title.setVisible(show_rec)
         self.rec_wrap.setVisible(show_rec)
         self._clear_layout(self.rec_flow)
@@ -1585,29 +1673,18 @@ class KnowledgeBaseModule(QWidget):
                 ch.left_clicked.connect(self._add_tag_to_targets)
                 self.rec_flow.addWidget(ch)
 
-        self.btn_mode_filter.setStyleSheet(self._pill_qss(self.tag_mode == "filter"))
-        self.btn_mode_assign.setStyleSheet(
-            "QPushButton { background: #16a34a; color: #fff; border: 1px solid #22c55e; border-radius: 4px; padding: 3px 8px; font-weight: bold; }"
-            if self.tag_mode == "assign" else self._pill_qss(False)
-        )
-        self.submode_row_w.setVisible(self.tag_mode == "assign")
-        self.btn_new_group.setVisible(self.tag_mode == "assign")
-        self.btn_sub_normal.setStyleSheet(self._pill_qss(self.assign_submode == "normal"))
-        self.btn_sub_edit.setStyleSheet(self._pill_qss(self.assign_submode == "edit"))
-        self.btn_sub_delete.setStyleSheet(
-            "QPushButton { background: #b91c1c; color: #fff; border: 1px solid #ef4444; border-radius: 4px; padding: 3px 8px; font-weight: bold; }"
-            if self.assign_submode == "delete" else self._pill_qss(False)
-        )
-
-        # Дерево групп и тегов + фасетные счётчики
+        # Дерево групп и тегов (только Назначение; Редактировать/Удалить через ПКМ)
         self._clear_layout(self.groups_lay)
         any_exp = any(not g.get("collapsed") for g in self.groups_cache)
         self.btn_collapse_all_groups.setText("⊟ Свернуть все" if any_exp else "⊞ Развернуть все")
 
-        pool = self._get_filtered_files(skip_tags=False) if self.tag_mode == "filter" else self.files_cache
-        tag_counts = {t["uuid"]: sum(1 for f in pool if t["uuid"] in f.get("tags", [])) for t in self.tags_cache}
+        q_tag = self.inp_quick_tag.text().strip().lower()
+        tag_counts = {t["uuid"]: sum(1 for f in self.files_cache if t["uuid"] in f.get("tags", [])) for t in self.tags_cache}
 
         for g_idx, g in enumerate(self.groups_cache):
+            g_tags = [t for t in self.tags_cache if t["group_uuid"] == g["uuid"] and (not q_tag or q_tag in t["name"].lower())]
+            if q_tag and not g_tags:
+                continue
             g_card = QFrame()
             g_card.setObjectName("groupCard")
             g_card.setStyleSheet("QFrame#groupCard { background: #27272b; border: 1px solid #38383d; border-radius: 6px; }")
@@ -1616,84 +1693,74 @@ class KnowledgeBaseModule(QWidget):
             gl.setSpacing(4)
 
             ic = f"{g['icon']} " if g.get("icon") else ""
-            g_btns: List[QPushButton] = []
-            if self.tag_mode == "assign":
-                g_btns.append(self._mk_mini_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)))
-                g_btns.append(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)))
-                if self.assign_submode == "edit":
-                    if g_idx > 0:
-                        g_btns.append(self._mk_mini_pill("↑", lambda _=False, gid=g["uuid"]: self._move_group(gid, -1), "Поднять группу выше"))
-                    if g_idx < len(self.groups_cache) - 1:
-                        g_btns.append(self._mk_mini_pill("↓", lambda _=False, gid=g["uuid"]: self._move_group(gid, 1), "Опустить группу ниже"))
-                    g_btns.append(self._mk_mini_pill("✏️", lambda _=False, grp=g: self._open_entity_edit("group", grp)))
-                elif self.assign_submode == "delete":
-                    g_btns.append(self._mk_mini_pill("🗑", lambda _=False, grp=g: self._delete_group_confirm(grp)))
+            g_btns: List[QPushButton] = [
+                self._mk_mini_pill("+ Подгр.", lambda _=False, gid=g["uuid"]: self._open_entity_builder("subgroup", gid)),
+                self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"]: self._open_entity_builder("tag", gid)),
+            ]
             g_hdr = DesignGroupHeader(
                 f" {ic}{g['name']}",
                 accent_color=g.get("color", "#3b82f6"),
-                collapsed=bool(g.get("collapsed")),
+                collapsed=bool(g.get("collapsed")) and not q_tag,
                 extra_buttons=g_btns,
             )
             g_hdr.toggled.connect(lambda gid=g["uuid"], col=bool(g.get("collapsed")): self._toggle_group(gid, not col))
+            g_hdr.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            g_hdr.customContextMenuRequested.connect(
+                lambda pos, grp=g, idx=g_idx, w=g_hdr: self._open_group_context_menu(grp, idx, w.mapToGlobal(pos))
+            )
             gl.addWidget(g_hdr)
 
-            if not g.get("collapsed"):
+            if not g.get("collapsed") or q_tag:
                 top_w = QWidget()
                 top_f = FlowLayout(top_w, margin=6, spacing=4)
-                for t in self.tags_cache:
-                    if t["group_uuid"] == g["uuid"] and not t.get("subgroup_uuid"):
-                        top_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
+                for t in g_tags:
+                    if not t.get("subgroup_uuid"):
+                        top_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0), t["uuid"] in assigned_ids))
                 gl.addWidget(top_w)
 
                 for sg in self.subgroups_cache:
                     if sg["group_uuid"] != g["uuid"]:
                         continue
+                    sg_tags = [t for t in g_tags if t.get("subgroup_uuid") == sg["uuid"]]
+                    if q_tag and not sg_tags:
+                        continue
                     sg_wrap = QWidget()
                     swl = QVBoxLayout(sg_wrap)
                     swl.setContentsMargins(6, 0, 6, 0)
                     sg_box = DesignSubgroupBox(line_color=sg.get("color", "#60a5fa"))
+                    sg_box.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                    sg_box.customContextMenuRequested.connect(
+                        lambda pos, sgrp=sg, w=sg_box: self._open_subgroup_context_menu(sgrp, w.mapToGlobal(pos))
+                    )
                     sgl = QVBoxLayout(sg_box)
                     sgl.setContentsMargins(8, 4, 4, 4)
                     sgl.setSpacing(3)
                     sgh = QHBoxLayout()
                     sg_ic = f"{sg['icon']} " if sg.get("icon") else ""
                     b_sg = QPushButton(f" {sg_ic}{sg['name']}")
-                    b_sg.setIcon(QIcon(self._icon_path("move-right.svg" if sg.get("collapsed") else "chevron-down.svg")))
+                    b_sg.setIcon(QIcon(self._icon_path("move-right.svg" if sg.get("collapsed") and not q_tag else "chevron-down.svg")))
                     b_sg.setIconSize(QSize(10, 10))
                     b_sg.setCursor(Qt.CursorShape.PointingHandCursor)
                     b_sg.setStyleSheet(f"text-align: left; background: transparent; border: none; color: {sg.get('color', '#bbb')}; font-size: 11px; font-weight: 600; padding: 1px 0;")
                     b_sg.clicked.connect(lambda _=False, sid=sg["uuid"], col=bool(sg.get("collapsed")): self._toggle_subgroup(sid, not col))
                     sgh.addWidget(b_sg, 1)
-                    if self.tag_mode == "assign":
-                        sgh.addWidget(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"], sid=sg["uuid"]: self._open_entity_builder("tag", gid, sid)))
-                        if self.assign_submode == "edit":
-                            sgh.addWidget(self._mk_mini_pill("✏️", lambda _=False, sgrp=sg: self._open_entity_edit("subgroup", sgrp)))
-                        elif self.assign_submode == "delete":
-                            sgh.addWidget(self._mk_mini_pill("🗑", lambda _=False, sgrp=sg: self._delete_subgroup_confirm(sgrp)))
+                    sgh.addWidget(self._mk_mini_pill("+ Тег", lambda _=False, gid=g["uuid"], sid=sg["uuid"]: self._open_entity_builder("tag", gid, sid)))
                     sgl.addLayout(sgh)
-                    if not sg.get("collapsed"):
+                    if not sg.get("collapsed") or q_tag:
                         sg_w = QWidget()
                         sg_f = FlowLayout(sg_w, margin=2, spacing=4)
-                        for t in self.tags_cache:
-                            if t["group_uuid"] == g["uuid"] and t.get("subgroup_uuid") == sg["uuid"]:
-                                sg_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0)))
+                        for t in sg_tags:
+                            sg_f.addWidget(self._make_tree_chip(t, tag_counts.get(t["uuid"], 0), t["uuid"] in assigned_ids))
                         sgl.addWidget(sg_w)
                     swl.addWidget(sg_box)
                     gl.addWidget(sg_wrap)
             self.groups_lay.addWidget(g_card)
 
-    def _make_tree_chip(self, t: Dict[str, Any], cnt: int) -> TagChipWidget:
+    def _make_tree_chip(self, t: Dict[str, Any], cnt: int, is_assigned: bool = False) -> TagChipWidget:
         tid = t["uuid"]
-        if self.tag_mode == "filter":
-            sel = tid in self.selected_tags
-            neg = tid in self.negated_tags
-            ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), count=cnt, prefix=("НЕ " if neg else ""), selected=sel, negated=neg, dimmed=(cnt == 0 and not sel and not neg))
-            ch.left_clicked.connect(self._on_tree_tag_left)
-            ch.right_clicked.connect(self._toggle_negate_tag)
-            return ch
-        pref = "+ " if self.assign_submode == "normal" else ("✏️ " if self.assign_submode == "edit" else "🗑 ")
-        ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), count=cnt, prefix=pref)
+        ch = TagChipWidget(tid, t["name"], t.get("icon", ""), t.get("style", ""), count=cnt, prefix=("✓ " if is_assigned else "+ "), selected=is_assigned)
         ch.left_clicked.connect(self._on_tree_tag_left)
+        ch.right_clicked.connect(lambda _tid=tid, w=ch: self._open_tag_context_menu(_tid, QCursor.pos()))
         return ch
 
     def _populate_event_date_combos(self, active: Optional[Dict[str, Any]]) -> None:
@@ -1851,33 +1918,85 @@ class KnowledgeBaseModule(QWidget):
         self.db.update_file_fields(fuid, description=txt)
         self._refresh_grid()
 
+    def _on_filter_tag_left(self, tid: str) -> None:
+        self.negated_tags.discard(tid)
+        if tid in self.selected_tags:
+            self.selected_tags.remove(tid)
+        else:
+            self.selected_tags.add(tid)
+        self.cur_page = 1
+        self._refresh_all_ui()
+
     def _on_tree_tag_left(self, tid: str) -> None:
-        if self.tag_mode == "filter":
-            self.negated_tags.discard(tid)
-            if tid in self.selected_tags:
-                self.selected_tags.remove(tid)
-            else:
-                self.selected_tags.add(tid)
-            self._refresh_all_ui()
-        elif self.assign_submode == "normal":
+        self._toggle_tag_on_targets(tid)
+
+    def _toggle_tag_on_targets(self, tid: str) -> None:
+        targets = self._get_target_files()
+        if not targets:
+            return
+        if all(tid in f.get("tags", []) for f in targets):
+            self._remove_tag_from_targets(tid)
+        else:
             self._add_tag_to_targets(tid)
-        elif self.assign_submode == "edit":
-            t = self.tags_map.get(tid)
-            if t:
-                self._open_entity_edit("tag", t)
-        elif self.assign_submode == "delete":
-            t = self.tags_map.get(tid)
-            if t:
-                self._delete_tag_confirm(t)
+
+    def _on_quick_tag_enter(self) -> None:
+        q = self.inp_quick_tag.text().strip().lower()
+        if not q:
+            return
+        matched = next((t for t in self.tags_cache if q in t["name"].lower()), None)
+        if matched:
+            self._add_tag_to_targets(matched["uuid"])
+            self.inp_quick_tag.clear()
+
+    def _open_tag_context_menu(self, tid: str, global_pos: QPoint) -> None:
+        t = self.tags_map.get(tid)
+        if not t:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet("QMenu { background: #26262a; color: #eee; border: 1px solid #4b4b52; } QMenu::item:selected { background: #2563eb; }")
+        act_edit = menu.addAction("✏️ Редактировать тег")
+        act_del = menu.addAction("🗑 Удалить тег из базы")
+        chosen = menu.exec(global_pos)
+        if chosen == act_edit:
+            self._open_entity_edit("tag", t)
+        elif chosen == act_del:
+            self._delete_tag_confirm(t)
+
+    def _open_group_context_menu(self, grp: Dict[str, Any], g_idx: int, global_pos: QPoint) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet("QMenu { background: #26262a; color: #eee; border: 1px solid #4b4b52; } QMenu::item:selected { background: #2563eb; }")
+        act_up = menu.addAction("↑ Поднять группу выше") if g_idx > 0 else None
+        act_dn = menu.addAction("↓ Опустить группу ниже") if g_idx < len(self.groups_cache) - 1 else None
+        act_edit = menu.addAction("✏️ Редактировать группу")
+        act_del = menu.addAction("🗑 Удалить группу")
+        chosen = menu.exec(global_pos)
+        if act_up and chosen == act_up:
+            self._move_group(grp["uuid"], -1)
+        elif act_dn and chosen == act_dn:
+            self._move_group(grp["uuid"], 1)
+        elif chosen == act_edit:
+            self._open_entity_edit("group", grp)
+        elif chosen == act_del:
+            self._delete_group_confirm(grp)
+
+    def _open_subgroup_context_menu(self, sgrp: Dict[str, Any], global_pos: QPoint) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet("QMenu { background: #26262a; color: #eee; border: 1px solid #4b4b52; } QMenu::item:selected { background: #2563eb; }")
+        act_edit = menu.addAction("✏️ Редактировать подгруппу")
+        act_del = menu.addAction("🗑 Удалить подгруппу")
+        chosen = menu.exec(global_pos)
+        if chosen == act_edit:
+            self._open_entity_edit("subgroup", sgrp)
+        elif chosen == act_del:
+            self._delete_subgroup_confirm(sgrp)
 
     def _toggle_negate_tag(self, tid: str) -> None:
-        if self.tag_mode != "filter":
-            return
         if tid in self.negated_tags:
             self.negated_tags.remove(tid)
         else:
             self.selected_tags.discard(tid)
             self.negated_tags.add(tid)
+        self.cur_page = 1
         self._refresh_all_ui()
 
     def _remove_query_tag(self, tid: str) -> None:
@@ -1899,7 +2018,7 @@ class KnowledgeBaseModule(QWidget):
         self._refresh_all_ui()
 
     def _on_popover_tag_clicked(self, tid: str) -> None:
-        self._on_tree_tag_left(tid)
+        self._on_filter_tag_left(tid)
         if self.active_file_uuid:
             pool = self._get_filtered_files()
             rec = next((f for f in pool if self._file_id(f) == self.active_file_uuid), None)
@@ -2011,6 +2130,8 @@ class KnowledgeBaseModule(QWidget):
             ids[i], ids[j] = ids[j], ids[i]
             self.db.reorder_groups(ids)
             self._reload_from_db()
+            self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
+            self._refresh_grid()
 
     def _apply_group_priority_to_cards(self) -> None:
         self.card_tag_priority = {g["uuid"]: idx for idx, g in enumerate(self.groups_cache)}
@@ -2385,13 +2506,46 @@ class KnowledgeBaseModule(QWidget):
             self._refresh_left_panel()
 
     def _on_sort_changed(self) -> None:
-        self.sort_dir = self.cb_sort_dir.currentData() or "asc"
-        self.sort_by = self.cb_sort_by.currentData() or "status"
+        val = self.cb_sort.currentData() or "name_asc"
+        if "_" in val:
+            self.sort_by, self.sort_dir = val.rsplit("_", 1)
+        self.cur_page = 1
         self._refresh_grid()
 
     def _set_view_mode(self, mode: str) -> None:
         self.view_mode = mode
         self._refresh_grid()
+
+    def _toggle_focus_mode(self) -> None:
+        self.focus_mode = not self.focus_mode
+        self.left_scroll.setVisible(not self.focus_mode)
+        self.right_scroll.setVisible(not self.focus_mode)
+        self.btn_focus_mode.setStyleSheet(
+            PILL_ASSIGN_QSS if self.focus_mode else self._pill_qss(False)
+        )
+
+    def _toggle_adv_date(self) -> None:
+        self.adv_date_open = not self.adv_date_open
+        self.adv_date_box.setVisible(self.adv_date_open)
+        self.btn_adv_date.setText("⚙ Расширенный ▴" if self.adv_date_open else "⚙ Расширенный ▾")
+
+    def _change_page(self, delta: int) -> None:
+        self.cur_page = max(1, self.cur_page + delta)
+        self._refresh_grid()
+
+    def _on_page_size_changed(self) -> None:
+        self.page_size = int(self.cb_page_size.currentData() or 100)
+        self.cur_page = 1
+        self._refresh_grid()
+
+    def _on_lightbox_file_selected(self, fid: str) -> None:
+        self.active_file_uuid = fid
+        self.multi_select.clear()
+        self._refresh_grid()
+        self._refresh_right_panel()
+
+    def _on_lightbox_export_finished(self, count: int, dest: str) -> None:
+        DarkConfirmDialog("Экспорт завершён", f"Скопировано файлов: {count}\nПапка: {dest}", ok_text="Понятно", parent=self).exec()
 
     def _toggle_quick_preview(self) -> None:
         self.quick_preview_on = not self.quick_preview_on
@@ -2743,6 +2897,7 @@ class KnowledgeBaseModule(QWidget):
         self._hover_close_timer.stop()
         self._video_frame_timer.stop()
         self._close_all_hover_popups()
+        self.lightbox_view.stop_media()
         if self._video_frame_worker and self._video_frame_worker.isRunning():
             try:
                 self._video_frame_worker.requestInterruption()

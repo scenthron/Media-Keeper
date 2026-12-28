@@ -503,16 +503,25 @@ class KnowledgeBaseModule(QWidget):
         self.btn_clear_sel.setVisible(False)
         gtbl.addWidget(self.btn_clear_sel)
 
-        self.cb_sort = StyledComboBox()
+        self.cb_sort = StyledComboBox(height=26)
+        self.cb_sort.setSizeAdjustPolicy(StyledComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.cb_sort.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.cb_sort.setToolTip("Сортировка файлов")
+        self.cb_sort.setStyleSheet(
+            "QComboBox { background: #2c2c32; color: #e5e7eb; border: 1px solid #42424b; border-radius: 5px; "
+            "padding: 2px 24px 2px 8px; font-size: 11.5px; min-width: 0; } "
+            "QComboBox:hover { background: #383842; color: #ffffff; } "
+            "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }"
+        )
         for val, lbl in [
-            ("name_asc", "Сорт: Имя (А → Я)"),
-            ("name_desc", "Сорт: Имя (Я → А)"),
-            ("date_desc", "Сорт: Дата (новые)"),
-            ("date_asc", "Сорт: Дата (старые)"),
-            ("size_desc", "Сорт: Размер (большие)"),
-            ("size_asc", "Сорт: Размер (маленькие)"),
-            ("rating_desc", "Сорт: Оценка ★"),
-            ("status_asc", "Сорт: Статус"),
+            ("name_asc", "Имя (А → Я)"),
+            ("name_desc", "Имя (Я → А)"),
+            ("date_desc", "Дата (новые)"),
+            ("date_asc", "Дата (старые)"),
+            ("size_desc", "Размер (большие)"),
+            ("size_asc", "Размер (маленькие)"),
+            ("rating_desc", "Оценка ★"),
+            ("status_asc", "Статус"),
         ]:
             self.cb_sort.addItem(lbl, val)
         self.cb_sort.currentIndexChanged.connect(self._on_sort_changed)
@@ -747,8 +756,15 @@ class KnowledgeBaseModule(QWidget):
         _, l_rt = self._mk_left_card("Оценка (звёзды)", [self._mk_mini_pill("Сброс", self._reset_rating_filter)])
         rrow = QHBoxLayout()
         rrow.setSpacing(3)
-        self.cb_rating_op = StyledComboBox()
-        self.cb_rating_op.setFixedWidth(64)
+        self.cb_rating_op = StyledComboBox(height=24)
+        self.cb_rating_op.setSizeAdjustPolicy(StyledComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.cb_rating_op.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.cb_rating_op.setStyleSheet(
+            "QComboBox { background: #333333; color: #e5e7eb; border: 1px solid #4b4b4b; border-radius: 4px; "
+            "padding: 2px 22px 2px 8px; font-size: 12px; min-width: 0; } "
+            "QComboBox:hover { background: #404044; color: #ffffff; } "
+            "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border: none; background: transparent; }"
+        )
         for op, sym in [(">=", "≥"), ("=", "="), ("<=", "≤"), (">", ">"), ("<", "<")]:
             self.cb_rating_op.addItem(sym, op)
         self.cb_rating_op.currentIndexChanged.connect(self._on_rating_op_changed)

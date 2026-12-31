@@ -372,7 +372,7 @@ class KnowledgeBaseModule(QWidget):
         tl.setContentsMargins(56, 4, 12, 4)  # 56px слева под кнопку меню ☰
         tl.setSpacing(8)
 
-        self.lbl_title = QLabel("База знаний")
+        self.lbl_title = QLabel(AppContext.tr("tab_knowledge_base"))
         self.lbl_title.setStyleSheet("font-size: 15px; font-weight: bold; color: #fff; border: none;")
         tl.addWidget(self.lbl_title)
 
